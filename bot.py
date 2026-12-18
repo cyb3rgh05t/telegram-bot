@@ -161,6 +161,41 @@ file_handler.setFormatter(
     )
 )
 
+
+# Never write secrets (bot token, API keys) to the logs, e.g. inside request URLs
+class SecretRedactingFilter(logging.Filter):
+    def __init__(self, secrets):
+        super().__init__()
+        self.secrets = [s for s in secrets if isinstance(s, str) and len(s) >= 8]
+
+    def filter(self, record):
+        if self.secrets:
+            message = record.getMessage()
+            redacted = message
+            for secret in self.secrets:
+                redacted = redacted.replace(secret, redact_sensitive_info(secret))
+            if redacted != message:
+                record.msg, record.args = redacted, ()
+        return True
+
+
+_secret_filter = SecretRedactingFilter(
+    [
+        TOKEN,
+        TMDB_API_KEY,
+        SONARR_API_KEY,
+        RADARR_API_KEY,
+        config.get("web", {}).get("PASSWORD"),
+        config.get("web", {}).get("SECRET_KEY"),
+    ]
+)
+for _handler in (console_handler, file_handler):
+    _handler.addFilter(_secret_filter)
+
+# httpx logs every Telegram request (incl. the token in the URL) at INFO level
+for _noisy_logger in ("httpx", "httpcore"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
+
 # Configure root logger
 logging.basicConfig(
     level=getattr(logging, LOG_LEVEL, logging.INFO),
@@ -2091,7 +2126,10 @@ def run_bot():
                 night_mode_checker, interval=300, first=0
             )
             application.job_queue.run_repeating(
-                refresh_group_name, interval=3600, first=15
+                refresh_group_name,
+                interval=3600,
+                first=15,
+                job_kwargs={"misfire_grace_time": 60},
             )
             application.add_handler(
                 MessageHandler(
