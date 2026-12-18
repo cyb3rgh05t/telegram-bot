@@ -1319,6 +1319,9 @@ async def handle_add_media_callback(
     await query.answer()
 
     callback_data = query.data or ""
+    logger.info(
+        f"Button pressed: '{callback_data}' by USER '{query.from_user.username}' (ID: '{query.from_user.id}')"
+    )
     if callback_data.startswith("select_media_"):
         # New format: select_media_<movie|tv>_<tmdb_id>; legacy format: select_media_<index>
         parts = callback_data.split("_")
@@ -2145,7 +2148,9 @@ def run_bot():
             # Start the bot's polling mechanism
             # Start the Bot
             logger.info("Bot started polling...")
-        application.run_polling()  # Run polling without async/await; let Application manage the loop
+        # Explicit allowed_updates: Telegram otherwise keeps the setting of the last client
+        # that polled with this token, which can silently drop button clicks (callback queries)
+        application.run_polling(allowed_updates=["message", "callback_query"])
     except Exception as e:
         logger.error(f"An error occurred during bot operation: {e}")
     finally:
