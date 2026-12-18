@@ -189,7 +189,7 @@ The bot will:
 
 1. Add the bot to your Telegram group
 2. Make the bot an administrator
-3. Use `/set_group_id` command in the group
+3. Set `bot.GROUP_CHAT_ID` in `config/config.json` (or in the web interface under Settings). Without it, use `/set_group_id` in the group as a fallback
 4. Configure settings through the web interface
 
 ## 🌐 Web Interface
@@ -236,20 +236,20 @@ The bot will:
 
 ## 🤖 Bot Commands
 
-### User Commands
+### User Commands (anyone, in any chat)
 
 - `/start` - Start the bot and get welcome message
-- `/movie <title>` - Search for a movie
-- `/series <title>` - Search for a TV series
+- `/search <title>` - Search for a movie or TV series and request it
 - `/help` - Show available commands
 
-### Admin Commands
+### Admin Commands (group admins, only in the configured group)
 
-- `/set_group_id` - Register the current group
-- `/language <code>` - Set language (de, en, es, fr, it, pt, ru, ja, ko, zh)
-- `/nightmode_on` - Enable Night Mode manually
-- `/nightmode_off` - Disable Night Mode manually
-- `/info` - Show bot and group information
+- `/set_group_id` - Register the current group (only if `bot.GROUP_CHAT_ID` is not set in `config.json`; works in any group where you are admin)
+- `/set_language <code>` - Set the TMDb language (de, en, es, fr, it, pt, ru, ja, ko, zh)
+- `/enable_night_mode` - Enable Night Mode manually
+- `/disable_night_mode` - Disable Night Mode manually
+
+Night Mode and the message restriction only apply to the configured group.
 
 ## 💻 Development
 

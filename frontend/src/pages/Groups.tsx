@@ -172,7 +172,7 @@ export default function Groups() {
             <div className="empty-state">
               <FontAwesomeIcon icon={faUsers} className="text-6xl mb-4" />
               <h3>No groups configured yet</h3>
-              <p>Add the bot to a group and use /set_group_id to register it</p>
+              <p>Set bot.GROUP_CHAT_ID in Settings (or use /set_group_id in the group)</p>
             </div>
           ) : (
             <div className="groups-list">

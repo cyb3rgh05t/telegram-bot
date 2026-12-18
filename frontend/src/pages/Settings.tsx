@@ -208,6 +208,18 @@ export default function Settings() {
               />
             </div>
             <div className="form-group">
+              <label className="form-label">Group Chat ID</label>
+              <input
+                type="text"
+                placeholder="-1001234567890"
+                value={String(settings.bot.GROUP_CHAT_ID ?? "")}
+                onChange={(e) =>
+                  updateSetting("bot", "GROUP_CHAT_ID", e.target.value)
+                }
+                className="form-control"
+              />
+            </div>
+            <div className="form-group">
               <label className="form-label">Log Level</label>
               <select
                 value={String(settings.bot.LOG_LEVEL || "INFO")}

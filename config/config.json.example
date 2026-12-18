@@ -2,6 +2,7 @@
     "bot": {
         "TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
         "TIMEZONE": "Europe/Berlin",
+        "GROUP_CHAT_ID": "",
         "LOG_LEVEL": "INFO"
     },
     "commands": {
@@ -24,8 +25,8 @@
     "NIGHTMODE_END": "08:00"
   },
     "tmdb": {
-        "API_KEY": "YOUR_TMDB_API_KEY"
-		"DEFAULT_LANGUAGE": "en"
+        "API_KEY": "YOUR_TMDB_API_KEY",
+        "DEFAULT_LANGUAGE": "en"
     },
     "sonarr": {
         "URL": "http://localhost:8989",
@@ -43,8 +44,10 @@
         "ENABLED": true,
         "HOST": "0.0.0.0",
         "PORT": 8000,
-        "AUTH_ENABLED": false,
-        "SECRET_KEY": "change-me-in-production-please-use-strong-key",
+        "AUTH_ENABLED": true,
+        "USERNAME": "admin",
+        "PASSWORD": "CHANGE-ME-to-a-long-random-password",
+        "SECRET_KEY": "CHANGE-ME-random-string-of-at-least-32-characters",
         "VERBOSE_LOGGING": false
     }
 }

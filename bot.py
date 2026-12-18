@@ -1,11 +1,11 @@
 import asyncio
+import functools
+import html
 import re
 import json
 import os
 import sqlite3
-import re
 import logging
-import requests
 import aiohttp
 import telegram.error
 from datetime import datetime
@@ -331,13 +331,16 @@ def init_db():
 # Log all config entries, redacting sensitive information
 def log_config_entries(config):
     sensitive_keys = ["TOKEN", "API_KEY", "SECRET", "KEY"]  # Keys to redact
+    secret_keys = ["PASSWORD", "PASSWD", "PWD", "SECRET"]  # Never partly shown
     logger.info("Initializing Config:")
     logger.info("Current Config.json settings:")
     for section, entries in config.items():
         if isinstance(entries, dict):
             logger.info(f"Section [{section}]:")
             for key, value in entries.items():
-                if any(
+                if any(secret_key in key.upper() for secret_key in secret_keys):
+                    value = "********"
+                elif any(
                     sensitive_key in key.upper() for sensitive_key in sensitive_keys
                 ):
                     value = redact_sensitive_info(value)
@@ -370,15 +373,44 @@ def configure_bot(TOKEN, TIMEZONE="Europe/Berlin"):
     return TIMEZONE_OBJ
 
 
-# Save group chat ID and language to database
+# Save group chat ID and language to database (updates the row, keeps other settings)
 def save_group_data(group_chat_id, group_name, language):
     with sqlite3.connect(DATABASE_FILE) as conn:
         cursor = conn.cursor()
-        cursor.execute(
-            "INSERT OR REPLACE INTO group_data (id, group_chat_id, group_name, language) VALUES (1, ?, ?, ?)",
-            (group_chat_id, group_name, language),
-        )
+        cursor.execute("SELECT group_chat_id FROM group_data WHERE id=1")
+        row = cursor.fetchone()
+        if row is None:
+            cursor.execute(
+                "INSERT INTO group_data (id, group_chat_id, group_name, language) VALUES (1, ?, ?, ?)",
+                (group_chat_id, group_name, language),
+            )
+        elif row[0] is not None and row[0] != group_chat_id:
+            # A different group: its runtime state must not carry over
+            cursor.execute(
+                """UPDATE group_data SET group_chat_id = ?, group_name = ?, language = ?,
+                   night_mode_message_id = NULL, night_mode_active = 0, pause_active = 0,
+                   member_count = 0, admin_count = 0 WHERE id = 1""",
+                (group_chat_id, group_name, language),
+            )
+        else:
+            cursor.execute(
+                "UPDATE group_data SET group_chat_id = ?, group_name = ?, language = ? WHERE id = 1",
+                (group_chat_id, group_name, language),
+            )
         conn.commit()
+
+
+# Update only the stored group name
+def update_group_name(group_chat_id, group_name):
+    with sqlite3.connect(DATABASE_FILE) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE group_data SET group_name = ? WHERE group_chat_id = ? AND group_name IS NOT ?",
+            (group_name, group_chat_id, group_name),
+        )
+        changed = cursor.rowcount > 0
+        conn.commit()
+    return changed
 
 
 # Load group chat ID and language from database
@@ -394,11 +426,38 @@ def load_group_data():
 
 LANGUAGE = DEFAULT_LANGUAGE
 
+# Group ID fixed in config.json (bot.GROUP_CHAT_ID); takes precedence over the database
+CONFIG_GROUP_CHAT_ID = None
+
+
+def parse_config_group_chat_id():
+    value = config.get("bot", {}).get("GROUP_CHAT_ID")
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        logger.error(
+            f"Invalid bot.GROUP_CHAT_ID '{value}' in config.json (expected a number like -1001234567890). Ignoring it."
+        )
+        return None
+
 
 # Check group data in database
 def initialize_group_data():
-    global GROUP_CHAT_ID, LANGUAGE
+    global GROUP_CHAT_ID, LANGUAGE, CONFIG_GROUP_CHAT_ID
     group_chat_id, language = load_group_data()
+    language = language or DEFAULT_LANGUAGE
+
+    CONFIG_GROUP_CHAT_ID = parse_config_group_chat_id()
+    if CONFIG_GROUP_CHAT_ID is not None:
+        if group_chat_id != CONFIG_GROUP_CHAT_ID:
+            # The real name is filled in shortly after start by refresh_group_name
+            save_group_data(CONFIG_GROUP_CHAT_ID, "Unknown Group", language)
+            logger.info(
+                f"→ GROUP CHAT ID taken from config.json (bot.GROUP_CHAT_ID): '{CONFIG_GROUP_CHAT_ID}'"
+            )
+        group_chat_id = CONFIG_GROUP_CHAT_ID
 
     GROUP_CHAT_ID = group_chat_id  # Only assign the chat ID
     LANGUAGE = language
@@ -408,7 +467,9 @@ def initialize_group_data():
         logger.warning("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
         logger.warning("Missing GROUP CHAT ID....")
         logger.warning("GROUP CHAT ID is needed for NIGHT MODE")
-        logger.warning("Please set it using '/set_group_id' <-----")
+        logger.warning(
+            "Please set 'bot.GROUP_CHAT_ID' in config.json (or use '/set_group_id') <-----"
+        )
         logger.warning("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
         logger.info("")
         logger.info(f"→ TMDb LANGUAGE is set to: '{LANGUAGE}'")
@@ -503,8 +564,45 @@ def extract_year_from_input(selected_title):
     return selected_title  # If no year is found, return the original title
 
 
+# Timeout for every outgoing HTTP call, so a hanging TMDb/Sonarr/Radarr request
+# can never block the bot (updates are processed sequentially)
+HTTP_TIMEOUT = aiohttp.ClientTimeout(total=20)
+TMDB_API_BASE = "https://api.themoviedb.org/3"
+
+
+class TMDbError(Exception):
+    """TMDb request failed (message never contains the API key)."""
+
+
+# Call the TMDb API; params are URL-encoded and the API key is never logged
+async def tmdb_get(path, **params):
+    params["api_key"] = TMDB_API_KEY
+    async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
+        for attempt in range(2):
+            async with session.get(
+                f"{TMDB_API_BASE}/{path}", params=params
+            ) as response:
+                if response.status == 429 and attempt == 0:
+                    retry_after = min(int(response.headers.get("Retry-After", 1)), 10)
+                    logger.warning(
+                        f"Rate limited by TMDb. Retrying after {retry_after} seconds."
+                    )
+                    await asyncio.sleep(retry_after)
+                    continue
+                if response.status != 200:
+                    raise TMDbError(
+                        f"TMDb request '{path}' failed: HTTP {response.status}"
+                    )
+                return await response.json()
+
+
+def media_display_title(media):
+    return media.get("title") or media.get("name") or "Unbekannt"
+
+
 # Search for a movie or TV show using TMDB API with multiple results handling
 async def search_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    status_message = None
     try:
         if not context.args:
             await update.message.reply_text(
@@ -528,90 +626,69 @@ async def search_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             "🔍 Suche nach Ergebnissen, bitte warten...."
         )
 
-        # Actual processing logic (searching media)
-        url = f"https://api.themoviedb.org/3/search/multi?api_key={TMDB_API_KEY}&query={title}&language={LANGUAGE}"
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as response:
-                if response.status == 429:
-                    retry_after = int(response.headers.get("Retry-After", 1))
-                    logger.warning(
-                        f"Rate limited by TMDb. Retrying after {retry_after} seconds."
-                    )
-                    await asyncio.sleep(retry_after)
-                    async with session.get(url) as retry_response:
-                        media_data = await retry_response.json()
-                else:
-                    media_data = await response.json()
+        # Actual processing logic (searching media); people are not requestable
+        media_data = await tmdb_get("search/multi", query=title, language=LANGUAGE)
+        results = [
+            media
+            for media in media_data.get("results", [])
+            if media.get("media_type") in ("movie", "tv")
+        ]
 
-        if not media_data["results"]:
+        if not results:
             await status_message.edit_text(
-                text=f"🛑 Keine Ergebnisse gefunden für *{title}*. Bitte versuche einen anderen Titel.",
-                parse_mode="Markdown",
+                text=f"🛑 Keine Ergebnisse gefunden für <b>{html.escape(title)}</b>. Bitte versuche einen anderen Titel.",
+                parse_mode="HTML",
             )
             return
 
         # If more than one result is found, show a list to the user
-        if len(media_data["results"]) > 1:
-            media_titles = []
+        if len(results) > 1:
             keyboard = []
-            for i, media in enumerate(media_data["results"]):
-                media_type = media["media_type"]
-                media_title = media["title"] if media_type == "movie" else media["name"]
-                release_date = media.get(
-                    "release_date", media.get("first_air_date", "N/A")
+            for media in results:
+                release_date = media.get("release_date") or media.get(
+                    "first_air_date", ""
                 )
-                release_year = release_date[:4] if release_date != "N/A" else "N/A"
+                release_year = release_date[:4] if release_date else "N/A"
 
-                # Use the index to generate callback data for InlineKeyboard
-                media_titles.append(f"{media_title} ({release_year})")
+                # The callback data carries type and TMDb ID, so a click does not
+                # depend on in-memory state (lost on restart / other user)
                 keyboard.append(
                     [
                         InlineKeyboardButton(
-                            f"{media_title} ({release_year})",
-                            callback_data=f"select_media_{i}",
+                            f"{media_display_title(media)} ({release_year})",
+                            callback_data=f"select_media_{media['media_type']}_{media['id']}",
                         )
                     ]
                 )
 
-            # Create the InlineKeyboardMarkup with the list of results
             reply_markup = InlineKeyboardMarkup(keyboard)
 
             await status_message.edit_text(
                 "Mehrere Ergebnisse gefunden, bitte wähle den richtigen Film oder Serie aus:",
                 reply_markup=reply_markup,
             )
-
-            # Store media results in user data for later selection
-            context.user_data["media_options"] = media_data["results"]
-            logger.info(f"Media options stored: {len(media_data['results'])} results")
+            logger.info(f"Media options shown: {len(results)} results")
             return
 
         # If only one result, continue with displaying details and confirmation
-        media = media_data["results"][0]
-        context.user_data["selected_media"] = media
-        await handle_media_selection(update, context, media)
+        await handle_media_selection(update, context, results[0])
 
-    except aiohttp.ClientError as http_err:
-        logger.error(f"HTTP error occurred: {http_err}")
-        await status_message.edit_text(
-            "🛑 Ein HTTP Fehler ist beim laden der Metadaten von TMDB aufgetreten. Bitte versuche es später erneut."
-        )
     except Exception as e:
-        logger.error(f"An unexpected error occurred: {e}")
-        await status_message.edit_text(
-            "🛑 Ein unerwarteter Fehler ist aufgetreten. Bitte versuche es später erneut."
+        logger.error(f"Search for media failed: {type(e).__name__}: {e}")
+        error_text = (
+            "🛑 Ein HTTP Fehler ist beim laden der Metadaten von TMDB aufgetreten. Bitte versuche es später erneut."
+            if isinstance(e, (aiohttp.ClientError, asyncio.TimeoutError, TMDbError))
+            else "🛑 Ein unerwarteter Fehler ist aufgetreten. Bitte versuche es später erneut."
         )
+        if status_message:
+            await status_message.edit_text(error_text)
+        elif update.effective_message:
+            await update.effective_message.reply_text(error_text)
 
 
 # Function to fetch additional details of the movie/TV show from TMDb
 async def fetch_media_details(media_type, media_id):
-    url = f"https://api.themoviedb.org/3/{media_type}/{media_id}?api_key={TMDB_API_KEY}&language={LANGUAGE}"
-    logger.info(f"Fetching details from URL: {url}")
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url) as response:
-            media_details = await response.json()
-
+    media_details = await tmdb_get(f"{media_type}/{media_id}", language=LANGUAGE)
     logger.info(f"Details fetched successfully for media_id: {media_id}")
     return media_details
 
@@ -619,7 +696,7 @@ async def fetch_media_details(media_type, media_id):
 # Function to check if the series is already in Sonarr
 async def check_series_in_sonarr(series_tvdb_id):
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
             async with session.get(
                 f"{SONARR_URL}/api/v3/series", params={"apikey": SONARR_API_KEY}
             ) as response:
@@ -644,7 +721,7 @@ async def check_series_in_sonarr(series_tvdb_id):
 # Function to check if the movie is already in Radarr
 async def check_movie_in_radarr(movie_tmdb_id):
     try:
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
             async with session.get(
                 f"{RADARR_URL}/api/v3/movie", params={"apikey": RADARR_API_KEY}
             ) as response:
@@ -667,11 +744,12 @@ async def check_movie_in_radarr(movie_tmdb_id):
 # Function to get quality profile ID by name from Sonarr
 async def get_quality_profile_id(sonarr_url, api_key, profile_name):
     try:
-        response = requests.get(
-            f"{sonarr_url}/api/v3/qualityprofile", params={"apikey": api_key}
-        )
-        response.raise_for_status()
-        profiles = response.json()
+        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
+            async with session.get(
+                f"{sonarr_url}/api/v3/qualityprofile", params={"apikey": api_key}
+            ) as response:
+                response.raise_for_status()
+                profiles = await response.json()
 
         for profile in profiles:
             if profile["name"] == profile_name:
@@ -680,8 +758,10 @@ async def get_quality_profile_id(sonarr_url, api_key, profile_name):
         logger.warning(f"Quality profile '{profile_name}' not found in Sonarr.")
         return None
 
-    except requests.exceptions.HTTPError as http_err:
-        logger.error(f"HTTP error occurred while fetching quality profiles: {http_err}")
+    except aiohttp.ClientResponseError as http_err:
+        logger.error(
+            f"HTTP error occurred while fetching quality profiles: HTTP {http_err.status}"
+        )
         return None
     except Exception as e:
         logger.error(f"An unexpected error occurred: {e}")
@@ -710,10 +790,12 @@ async def add_series_to_sonarr(
         )
 
     # First, get the TMDb ID for the series
-    tmdb_url = f"https://api.themoviedb.org/3/search/tv?api_key={TMDB_API_KEY}&query={series_name}"
-    async with aiohttp.ClientSession() as session:
-        async with session.get(tmdb_url) as tmdb_response:
-            tmdb_data = await tmdb_response.json()
+    try:
+        tmdb_data = await tmdb_get("search/tv", query=series_name)
+    except Exception as e:
+        logger.error(f"TMDb search failed for series '{series_name}': {e}")
+        await status_message.edit_text("🛑 TMDB Suche fehlgeschlagen. Bitte versuche es später erneut.")
+        return
 
     if not tmdb_data["results"]:
         logger.error(f"No TMDb results found for the series '{series_name}'")
@@ -727,11 +809,12 @@ async def add_series_to_sonarr(
     series_tmdb_id = tmdb_data["results"][0]["id"]
 
     # Use TMDb ID to get TVDB ID (Sonarr uses TVDB)
-    external_ids_url = f"https://api.themoviedb.org/3/tv/{series_tmdb_id}/external_ids?api_key={TMDB_API_KEY}"
-
-    async with aiohttp.ClientSession() as session:
-        async with session.get(external_ids_url) as external_ids_response:
-            external_ids_data = await external_ids_response.json()
+    try:
+        external_ids_data = await tmdb_get(f"tv/{series_tmdb_id}/external_ids")
+    except Exception as e:
+        logger.error(f"TMDb external IDs failed for series '{series_name}': {e}")
+        await status_message.edit_text("🛑 TMDB Suche fehlgeschlagen. Bitte versuche es später erneut.")
+        return
 
     tvdb_id = external_ids_data.get("tvdb_id")
     if not tvdb_id:
@@ -774,7 +857,7 @@ async def add_series_to_sonarr(
         },
     }
 
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
         async with session.post(
             f"{SONARR_URL}/api/v3/series", json=data, params={"apikey": SONARR_API_KEY}
         ) as response:
@@ -832,11 +915,12 @@ async def add_series_to_sonarr(
 # Function to get quality profile ID by name from Radarr
 async def get_radarr_quality_profile_id(radarr_url, api_key, profile_name):
     try:
-        response = requests.get(
-            f"{radarr_url}/api/v3/qualityprofile", params={"apikey": api_key}
-        )
-        response.raise_for_status()  # Raise an error for bad responses
-        profiles = response.json()
+        async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
+            async with session.get(
+                f"{radarr_url}/api/v3/qualityprofile", params={"apikey": api_key}
+            ) as response:
+                response.raise_for_status()  # Raise an error for bad responses
+                profiles = await response.json()
 
         for profile in profiles:
             if profile["name"] == profile_name:
@@ -845,8 +929,10 @@ async def get_radarr_quality_profile_id(radarr_url, api_key, profile_name):
         logger.warning(f"Quality profile '{profile_name}' not found in Radarr.")
         return None
 
-    except requests.exceptions.HTTPError as http_err:
-        logger.error(f"HTTP error occurred while fetching quality profiles: {http_err}")
+    except aiohttp.ClientResponseError as http_err:
+        logger.error(
+            f"HTTP error occurred while fetching quality profiles: HTTP {http_err.status}"
+        )
         return None
     except Exception as e:
         logger.error(f"An unexpected error occurred: {e}")
@@ -875,10 +961,12 @@ async def add_movie_to_radarr(
         )
 
     # First, get the TMDb ID for the movie
-    tmdb_url = f"https://api.themoviedb.org/3/search/movie?api_key={TMDB_API_KEY}&query={movie_name}"
-    async with aiohttp.ClientSession() as session:
-        async with session.get(tmdb_url) as tmdb_response:
-            tmdb_data = await tmdb_response.json()
+    try:
+        tmdb_data = await tmdb_get("search/movie", query=movie_name)
+    except Exception as e:
+        logger.error(f"TMDb search failed for movie '{movie_name}': {e}")
+        await status_message.edit_text("🛑 TMDB Suche fehlgeschlagen. Bitte versuche es später erneut.")
+        return
 
     if not tmdb_data["results"]:
         logger.error(f"No TMDb results found for the movie '{movie_name}'")
@@ -922,7 +1010,7 @@ async def add_movie_to_radarr(
         },
     }
 
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(timeout=HTTP_TIMEOUT) as session:
         async with session.post(
             f"{RADARR_URL}/api/v3/movie", json=data, params={"apikey": RADARR_API_KEY}
         ) as response:
@@ -981,19 +1069,12 @@ async def add_movie_to_radarr(
 async def handle_media_selection(
     update: Update, context: ContextTypes.DEFAULT_TYPE, media=None
 ):
-    # If media is not passed directly, try to get from callback query
+    # If media is not passed directly, try to get from user data (legacy buttons)
+    message = update.effective_message
     if media is None:
-        if update.callback_query is None:
-            await update.message.reply_text(
-                "Ungültige Auswahl. Bitte versuche es erneut."
-            )
-            logger.error("No callback query found in the update.")
-            return
         media = context.user_data.get("selected_media")
     if not media:
-        await update.callback_query.message.reply_text(
-            "Ungültige Auswahl. Bitte versuche es erneut."
-        )
+        await message.reply_text("Ungültige Auswahl. Bitte versuche es erneut.")
         logger.error("No selected media found in user data.")
         return
 
@@ -1004,24 +1085,25 @@ async def handle_media_selection(
     await asyncio.sleep(0.5)  # Small delay to make sure the typing action is visible
 
     # Send a progress message
-    status_message = await update.callback_query.message.reply_text(
+    status_message = await message.reply_text(
         "📄 Metadaten werden geladen, bitte warten..."
     )
 
-    media_title = media["title"] if media["media_type"] == "movie" else media["name"]
     media_type = media["media_type"]
     media_id = media["id"]
 
     # Fetch additional media details from TMDb
     try:
         media_details = await fetch_media_details(media_type, media_id)
-        logger.info(f"Fetched media details for {media_title} (TMDb ID: {media_id})")
+        logger.info(f"Fetched media details for TMDb ID: {media_id}")
     except Exception as e:
         await status_message.edit_text(
             "Fehler beim Laden der Metadaten. Bitte versuche es später erneut."
         )
-        logger.error(f"Failed to fetch media details: {e}")
+        logger.error(f"Failed to fetch media details: {type(e).__name__}: {e}")
         return
+
+    media_title = media_display_title(media_details)
 
     # Convert rating to stars using the helper function
     rating = media_details.get("vote_average", 0)
@@ -1032,101 +1114,110 @@ async def handle_media_selection(
         "release_date", media_details.get("first_air_date", "N/A")
     )
     release_year_detailed = (
-        full_release_date[:4] if full_release_date != "N/A" else "N/A"
+        full_release_date[:4] if full_release_date else "N/A"
     )
 
     # Generate the TMDb URL
     tmdb_url = f"https://www.themoviedb.org/{'movie' if media_type == 'movie' else 'tv'}/{media_id}"
 
     # Prepare the message with media details, star rating, and the TMDb URL
-    message = (
-        f"🎬 *{media_title}* ({release_year_detailed}) \n\n"
+    # (HTML + escaping: TMDb texts contain characters that break Markdown)
+    header = (
+        f"🎬 <b>{html.escape(media_title)}</b> ({release_year_detailed}) \n\n"
         f"{star_rating} - {rating}/10\n\n"
-        f"{media_details.get('overview', 'No summary available.')}\n\n"
-        f"[Weitere Infos bei TMDb]({tmdb_url})"  # Adding the TMDb URL link at the bottom
     )
+    footer = f'\n\n<a href="{tmdb_url}">Weitere Infos bei TMDb</a>'
+    overview = media_details.get("overview") or "Keine Zusammenfassung verfügbar."
+    # Telegram limits photo captions to 1024 characters
+    overview_budget = 1024 - len(header) - len(footer) - 1
+    if len(overview) > overview_budget:
+        overview = overview[: max(overview_budget, 0)].rstrip() + "…"
+    caption = f"{header}{html.escape(overview)}{footer}"
 
     # Send media details regardless of existence in Sonarr/Radarr
+    poster_sent = False
     if media_details.get("poster_path"):
         poster_url = f"https://image.tmdb.org/t/p/w500{media_details['poster_path']}"
-        await status_message.edit_text(
-            text="🎬 Metadaten geladen!", parse_mode="Markdown"
-        )
-        await update.callback_query.message.reply_photo(
-            photo=poster_url, caption=message, parse_mode="Markdown"
-        )
+        try:
+            await message.reply_photo(
+                photo=poster_url, caption=caption, parse_mode="HTML"
+            )
+            poster_sent = True
+        except telegram.error.TelegramError as e:
+            logger.warning(f"Could not send poster, falling back to text: {e}")
+
+    if poster_sent:
+        await status_message.edit_text(text="🎬 Metadaten geladen!")
     else:
-        await status_message.edit_text(text=message, parse_mode="Markdown")
+        await status_message.edit_text(
+            text=f"{header}{html.escape(media_details.get('overview') or 'Keine Zusammenfassung verfügbar.')}{footer}",
+            parse_mode="HTML",
+        )
 
     # Now check if the media already exists in Radarr or Sonarr
     # Send status message that it's checking if the media exists
-    checking_status_message = await update.callback_query.message.reply_text(
+    checking_status_message = await message.reply_text(
         "👀 Überprüfe, ob der Titel bereits vorhanden ist..."
     )
 
     if media_type == "movie":
         if await check_movie_in_radarr(media_id):
             await checking_status_message.edit_text(
-                text=f"✅ Der Film *{media_title}* ist bereits bei StreamNet TV vorhanden.",
-                parse_mode="Markdown",
+                text=f"✅ Der Film <b>{html.escape(media_title)}</b> ist bereits bei StreamNet TV vorhanden.",
+                parse_mode="HTML",
             )
         else:
             # Update the status message to indicate the media is being added
             await checking_status_message.edit_text("‼️ Titel wurde nicht gefunden...")
 
-            # Ask the user whether they want to add the media
-            await ask_to_add_media(update, context, media_title, "movie")
-
-            # Store media information for later confirmation
+            # Store media information for the confirmation (before the buttons appear)
             context.user_data["media_info"] = {
                 "title": media_title,
                 "media_type": "movie",
             }
+
+            # Ask the user whether they want to add the media
+            await ask_to_add_media(update, context, media_title, "movie")
     elif media_type == "tv":
-        external_ids_url = f"https://api.themoviedb.org/3/tv/{media_id}/external_ids?api_key={TMDB_API_KEY}"
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(external_ids_url) as response:
-                    if response.status != 200:
-                        raise Exception(
-                            f"Failed to fetch external IDs, status code: {response.status}"
-                        )
-                    external_ids_data = await response.json()
+            external_ids_data = await tmdb_get(f"tv/{media_id}/external_ids")
         except Exception as e:
             await checking_status_message.edit_text(
-                text=f"🛑 Fehler beim Abrufen der TVDB ID für die Serie *{media_title}*. {str(e)}",
-                parse_mode="Markdown",
+                text=f"🛑 Fehler beim Abrufen der TVDB ID für die Serie <b>{html.escape(media_title)}</b>.",
+                parse_mode="HTML",
             )
-            logger.error(f"Error fetching external IDs for series '{media_title}': {e}")
+            logger.error(
+                f"Error fetching external IDs for series '{media_title}': {type(e).__name__}: {e}"
+            )
             return
 
         tvdb_id = external_ids_data.get("tvdb_id")
         if not tvdb_id:
             await checking_status_message.edit_text(
-                text=f"🛑 Keine TVDB ID gefunden für die Serie *{media_title}*.",
-                parse_mode="Markdown",
+                text=f"🛑 Keine TVDB ID gefunden für die Serie <b>{html.escape(media_title)}</b>.",
+                parse_mode="HTML",
             )
             logger.error(f"No TVDB ID found for the series '{media_title}'")
             return
 
         if await check_series_in_sonarr(tvdb_id):
             await checking_status_message.edit_text(
-                text=f"✅ Die Serie *{media_title}* ist bereits bei StreamNet TV vorhanden.",
-                parse_mode="Markdown",
+                text=f"✅ Die Serie <b>{html.escape(media_title)}</b> ist bereits bei StreamNet TV vorhanden.",
+                parse_mode="HTML",
             )
         else:
             # Update the status message to indicate the media is being added
             await checking_status_message.edit_text("‼️ Titel wurde nicht gefunden...")
 
-            # Ask the user whether they want to add the media
-            await ask_to_add_media(update, context, media_title, "tv")
-
-            # Store media information for later confirmation
+            # Store media information for the confirmation (before the buttons appear)
             context.user_data["media_info"] = {
                 "title": media_title,
                 "media_type": "tv",
                 "tvdb_id": tvdb_id,
             }
+
+            # Ask the user whether they want to add the media
+            await ask_to_add_media(update, context, media_title, "tv")
 
 
 # Function to ask the user whether they want to add media
@@ -1151,23 +1242,13 @@ async def ask_to_add_media(
         ]
     ]
     reply_markup = InlineKeyboardMarkup(keyboard)
-    media_title_escaped = escape_markdown_v2(media_title)
 
-    # Check if the message is coming from a callback query or a normal update
-    if update.message:
-        # This handles a regular message update
-        await update.message.reply_text(
-            f"Willst du *{media_title}* anfragen?",
-            parse_mode="Markdown",
-            reply_markup=reply_markup,
-        )
-    else:
-        # This handles a callback query
-        await update.callback_query.message.reply_text(
-            f"Willst du *{media_title}* anfragen?",
-            parse_mode="Markdown",
-            reply_markup=reply_markup,
-        )
+    # Reply to the message of the update (command message or callback query message)
+    await update.effective_message.reply_text(
+        f"Willst du <b>{html.escape(media_title)}</b> anfragen?",
+        parse_mode="HTML",
+        reply_markup=reply_markup,
+    )
 
 
 # Handle the user's choice when they press an InlineKeyboard button
@@ -1177,19 +1258,24 @@ async def handle_add_media_callback(
     query = update.callback_query
     await query.answer()
 
-    # Extract the media index from callback data (e.g., "select_media_0")
-    callback_data = query.data
+    callback_data = query.data or ""
     if callback_data.startswith("select_media_"):
-        media_index = int(callback_data.split("_")[-1])
-        media_options = context.user_data.get("media_options", None)
+        # New format: select_media_<movie|tv>_<tmdb_id>; legacy format: select_media_<index>
+        parts = callback_data.split("_")
+        media = None
+        if len(parts) == 4 and parts[2] in ("movie", "tv") and parts[3].isdigit():
+            media = {"media_type": parts[2], "id": int(parts[3])}
+        elif len(parts) == 3 and parts[2].isdigit():
+            media_options = context.user_data.get("media_options") or []
+            media_index = int(parts[2])
+            if 0 <= media_index < len(media_options):
+                media = media_options[media_index]
 
-        if media_options and 0 <= media_index < len(media_options):
-            # Proceed with the selected media
-            context.user_data["selected_media"] = media_options[media_index]
-            await handle_media_selection(update, context)
+        if media:
+            await handle_media_selection(update, context, media)
         else:
-            await query.edit_message_text(
-                "Ungültige Auswahl. Bitte versuche es erneut."
+            await query.message.reply_text(
+                "Ungültige Auswahl. Bitte starte die Suche erneut."
             )
             logger.error("Media selection did not match any option.")
     else:
@@ -1204,10 +1290,14 @@ async def handle_add_media_callback(
                 await add_media_response(update, context)
             elif callback_data == f"add_{media_type}_no":
                 await query.edit_message_text(
-                    f"Anfrage von *{media_title}* wurde abgebrochen.",
-                    parse_mode="Markdown",
+                    f"Anfrage von <b>{html.escape(media_title)}</b> wurde abgebrochen.",
+                    parse_mode="HTML",
                 )
                 context.user_data.pop("media_info", None)
+        else:
+            await query.message.reply_text(
+                "⌛ Diese Anfrage ist abgelaufen oder gehört zu einer anderen Suche. Bitte starte die Suche erneut."
+            )
 
 
 # Message handler for general text
@@ -1221,8 +1311,12 @@ async def handle_text_message(
         )
         await asyncio.sleep(0.5)
         await handle_user_confirmation(update, context)
-    # Check night mode for regular messages
-    elif night_mode_active or await night_mode_checker(context):
+    # Check night mode for regular messages (only in the configured group)
+    elif (
+        GROUP_CHAT_ID
+        and update.effective_chat.id == GROUP_CHAT_ID
+        and (night_mode_active or await night_mode_checker(context))
+    ):
         await restrict_night_mode(update, context)
 
 
@@ -1334,13 +1428,28 @@ def admin_required(func):
     return wrapper
 
 
+# Group-bound commands only work in the configured group
+def configured_group_only(func):
+    @functools.wraps(func)
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if GROUP_CHAT_ID and update.effective_chat.id != GROUP_CHAT_ID:
+            await update.message.reply_text(
+                "🚫 Dieser Befehl kann nur in der konfigurierten Gruppe verwendet werden."
+            )
+            return
+        return await func(update, context)
+
+    return wrapper
+
+
 # Enable or disable night mode
+@configured_group_only
 @admin_required
 async def enable_night_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     global night_mode_active
     if not GROUP_CHAT_ID:
         await update.message.reply_text(
-            "⚠️ GROUP CHAT ID ist nicht konfiguriert. Bitte verwende /set_group_id"
+            "⚠️ GROUP CHAT ID ist nicht konfiguriert. Bitte setze bot.GROUP_CHAT_ID in der config.json"
         )
         return
     if not night_mode_active:
@@ -1354,6 +1463,7 @@ async def enable_night_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         )
 
 
+@configured_group_only
 @admin_required
 async def disable_night_mode(
     update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -1361,7 +1471,7 @@ async def disable_night_mode(
     global night_mode_active
     if not GROUP_CHAT_ID:
         await update.message.reply_text(
-            "⚠️ GROUP CHAT ID ist nicht konfiguriert. Bitte verwende /set_group_id"
+            "⚠️ GROUP CHAT ID ist nicht konfiguriert. Bitte setze bot.GROUP_CHAT_ID in der config.json"
         )
         return
     if night_mode_active:
@@ -1416,7 +1526,7 @@ async def night_mode_checker(context):
         logger.warning("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
         logger.warning("Missing GROUP CHAT ID....")
         logger.warning("GROUP CHAT ID is needed for NIGHT MODE")
-        logger.warning("Please set it using '/set_group_id' <-----")
+        logger.warning("Please set 'bot.GROUP_CHAT_ID' in config.json <-----")
         logger.warning("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
         return False
 
@@ -1564,9 +1674,11 @@ async def night_mode_checker(context):
 async def restrict_night_mode(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    now = get_current_time().time()
+    # Night mode only applies to the configured group
+    if not GROUP_CHAT_ID or update.effective_chat.id != GROUP_CHAT_ID:
+        return
 
-    # Get night mode times from the config
+    now = get_current_time().time()
     night_mode_start, night_mode_end = get_night_mode_times()
 
     # Check if night mode is active and within the restricted hours
@@ -1603,10 +1715,40 @@ async def restrict_night_mode(
             logger.error(f"An unexpected error occurred: {e}")
 
 
+# Keep the stored group name in sync when the group is renamed in Telegram
+async def group_title_changed(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if update.effective_chat.id != GROUP_CHAT_ID:
+        return
+    new_title = update.message.new_chat_title
+    if update_group_name(GROUP_CHAT_ID, new_title):
+        logger.info(f"GROUP renamed to '{new_title}' (GROUP CHAT ID: '{GROUP_CHAT_ID}')")
+
+
+# Periodic fallback (e.g. renamed while the bot was offline)
+async def refresh_group_name(context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not GROUP_CHAT_ID:
+        return
+    try:
+        chat = await context.bot.get_chat(GROUP_CHAT_ID)
+        if chat.title and update_group_name(GROUP_CHAT_ID, chat.title):
+            logger.info(
+                f"GROUP name updated to '{chat.title}' (GROUP CHAT ID: '{GROUP_CHAT_ID}')"
+            )
+    except telegram.error.TelegramError as e:
+        logger.warning(f"Could not refresh GROUP name: {e}")
+
+
 # Command to set the group ID
 @admin_required
 async def set_group_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     global GROUP_CHAT_ID
+    if CONFIG_GROUP_CHAT_ID is not None:
+        await update.message.reply_text(
+            "ℹ️ Die Gruppen-ID ist in der config.json (bot.GROUP_CHAT_ID) festgelegt und kann nicht per Befehl geändert werden."
+        )
+        return
     GROUP_CHAT_ID = update.message.chat_id
 
     # Retrieve the group name
@@ -1627,6 +1769,7 @@ async def set_group_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 # Command to set the language for TMDB searches
+@configured_group_only
 @admin_required
 async def set_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     global LANGUAGE
@@ -1702,7 +1845,7 @@ async def help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     help_text = (
         "Hier sind die Befehle, die du verwenden kannst:\n\n"
         "/start  - Bot Willkommensnachricht\n"
-        "/set_group_id  - Setze die Gruppen-ID (Nachtmodus)\n"
+        "/set_group_id  - Setze die Gruppen-ID (nur wenn nicht in der config.json festgelegt)\n"
         "/set_language [code]  - TMDB-Sprache für Mediensuche (standard: en)\n"
         "/enable_night_mode  - Aktiviere den Nachtmodus\n"
         "/disable_night_mode - Deaktiviere den Nachtmodus\n"
@@ -1739,6 +1882,29 @@ def print_logo():
 
     """
     print(logo)
+
+
+# Central error handler: keeps the log readable and tells the user when a click failed
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    error = context.error
+    if isinstance(error, telegram.error.Conflict):
+        logger.error(
+            "Conflict: another instance is polling with the same bot token."
+        )
+    elif isinstance(error, telegram.error.NetworkError):
+        logger.warning(f"Network error while talking to Telegram: {error}")
+    else:
+        logger.error(
+            "Unhandled exception while processing an update", exc_info=error
+        )
+
+    if isinstance(update, Update) and update.effective_message:
+        try:
+            await update.effective_message.reply_text(
+                "🛑 Ein Fehler ist aufgetreten. Bitte versuche es später erneut."
+            )
+        except telegram.error.TelegramError:
+            pass
 
 
 # Main function to run the bot
@@ -1872,6 +2038,7 @@ def run_bot():
 
             # Register callback query handlers for buttons
             application.add_handler(CallbackQueryHandler(handle_add_media_callback))
+            application.add_error_handler(error_handler)
 
             # Register the message handler for new members
             application.add_handler(
@@ -1883,6 +2050,14 @@ def run_bot():
             # Start the night mode checker task with max_instances set to 1
             application.job_queue.run_repeating(
                 night_mode_checker, interval=300, first=0
+            )
+            application.job_queue.run_repeating(
+                refresh_group_name, interval=3600, first=15
+            )
+            application.add_handler(
+                MessageHandler(
+                    filters.StatusUpdate.NEW_CHAT_TITLE, group_title_changed
+                )
             )
 
             # Register the message handler for user confirmation and general messages
