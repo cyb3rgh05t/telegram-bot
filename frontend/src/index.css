@@ -1,88 +1,94 @@
-/* Telegram Bot Manager - Dark Theme (Matching Discord Bot UI) */
+/* Telegram Bot Manager - StreamNet palette: neutral dark grey + amber
+   (same palette as the Komandorr / Nimbus / StreamNet panels) */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    /* Base Colors from Discord Bot UI */
-    --main-bg-color: radial-gradient(
-      circle,
-      #3a3a3a,
-      #2d2d2d,
-      #202020,
-      #141414,
-      #000000
-    );
-    --modal-bg-color: linear-gradient(
-      135deg,
-      #3a3a3a,
-      #2d2d2d,
-      #202020,
-      #141414,
-      #000000
-    );
+    /* StreamNet palette */
+    --theme-primary: #e5a209;
+    --theme-primary-hover: #f4bd3f;
+    --theme-accent: #f4bd3f;
+    --theme-bg: #1f1f1f;
+    --theme-bg-dark: #0f0f0f;
+    --theme-bg-card: #141414;
+    --theme-bg-hover: #292929;
+    --theme-border: #3a3a3a;
+    --theme-text: #f5f5f5;
+    --theme-text-muted: #a3a3a3;
+    --theme-text-hover: #ffffff;
+
+    /* Backgrounds */
+    --main-bg-color: var(--theme-bg);
+    --modal-bg-color: var(--theme-bg);
+    --gradient-start: #292929;
+    --gradient-end: #0f0f0f;
 
     /* Component Colors */
-    --navbar-bg: #252525;
-    --sidebar-bg: #252525;
-    --card-bg: rgba(45, 45, 45, 0.95);
-    --input-bg: #1a1a1a;
-    --border-color: rgba(255, 255, 255, 0.1);
+    --navbar-bg: var(--theme-bg-card);
+    --sidebar-bg: var(--theme-bg-card);
+    --card-bg: var(--theme-bg-card);
+    --input-bg: var(--theme-bg-dark);
+    --border-color: var(--theme-border);
+    --border-hover: #525252;
+    --hover-bg: var(--theme-bg-hover);
 
     /* Button Colors */
-    --button-color: #7a7a7a;
-    --button-color-hover: #9b9b9b;
-    --button-text: #eee;
-    --button-text-hover: #fff;
+    --button-color: var(--theme-primary);
+    --button-color-hover: var(--theme-primary-hover);
+    --button-text: #141414;
+    --button-text-hover: #141414;
 
     /* Accent Colors */
-    --accent-color: #7a7a7a;
-    --accent-color-hover: #9b9b9b;
-    --link-color: #7a7a7a;
-    --link-color-hover: #9b9b9b;
+    --accent-color: var(--theme-primary);
+    --accent-color-hover: var(--theme-primary-hover);
+    --accent-color-soft: rgba(229, 162, 9, 0.15);
+    --link-color: var(--theme-primary);
+    --link-color-hover: var(--theme-primary-hover);
 
     /* Text Colors */
-    --text: #ddd;
-    --text-hover: #fff;
-    --text-muted: #999;
+    --text: var(--theme-text);
+    --text-hover: var(--theme-text-hover);
+    --text-muted: var(--theme-text-muted);
 
     /* Status Colors */
-    --status-online: #38ef7d;
-    --status-offline: #f04747;
-    --success-color: #66bb55;
-    --warning-color: #e5a00d;
-    --danger-color: #dc3545;
-    --info-color: #17a2b8;
+    --status-online: #22c55e;
+    --status-offline: #ef4444;
+    --success-color: #22c55e;
+    --warning-color: #e5a209;
+    --danger-color: #ef4444;
+    --info-color: #38bdf8;
 
     /* Stat Card Colors */
-    --stat-channels: #667eea;
-    --stat-roles: #f5576c;
-    --stat-commands: #faa61a;
-    --stat-services: #38ef7d;
+    --stat-channels: #e5a209;
+    --stat-roles: #f4bd3f;
+    --stat-commands: #38bdf8;
+    --stat-services: #22c55e;
 
-    /* Discord Colors */
-    --discord-blurple: #5865f2;
-    --discord-green: #57f287;
-    --discord-yellow: #fee75c;
-    --discord-fuchsia: #eb459e;
-    --discord-red: #ed4245;
+    /* Legacy "discord" names (kept for Tailwind classes), mapped to the palette */
+    --discord-blurple: #e5a209;
+    --discord-green: #22c55e;
+    --discord-yellow: #f4bd3f;
+    --discord-fuchsia: #f4bd3f;
+    --discord-red: #ef4444;
 
     /* Spacing */
     --sidebar-width: 250px;
     --navbar-height: 60px;
 
     /* Legacy compatibility */
-    --bg-primary: #000000;
-    --bg-secondary: #1a1a1a;
-    --text-primary: #ddd;
-    --text-secondary: #999;
-    --primary: #7a7a7a;
-    --primary-hover: #9b9b9b;
-    --success: #66bb55;
-    --warning: #e5a00d;
-    --danger: #dc3545;
-    --border: rgba(255, 255, 255, 0.1);
+    --bg-primary: var(--theme-bg-dark);
+    --bg-secondary: var(--theme-bg-card);
+    --text-primary: var(--theme-text);
+    --text-secondary: var(--theme-text-muted);
+    --primary: var(--theme-primary);
+    --primary-color: var(--theme-primary);
+    --primary-hover: var(--theme-primary-hover);
+    --success: #22c55e;
+    --warning: #e5a209;
+    --danger: #ef4444;
+    --border: var(--theme-border);
   }
 
   * {
@@ -95,28 +101,40 @@
     font-family:
       -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
       Arial, sans-serif;
-    background: radial-gradient(
-        circle,
-        #3a3a3a,
-        #2d2d2d,
-        #202020,
-        #141414,
-        #000000
-      )
-      center center/cover no-repeat fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background: var(--theme-bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  a {
     color: var(--link-color);
     text-decoration: none;
     transition: color 0.2s ease;
   }
 
   a:hover {
-    color: var(--link-color);
+    color: var(--link-color-hover);
     text-decoration: none;
-    transition: color 0.2s ease;
   }
 
-  a:hover {
-    color: var(--primary-hover);
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--theme-bg-card);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--theme-border);
+    border-radius: 5px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--theme-bg-hover);
   }
 }
 
@@ -222,13 +240,14 @@
   }
 
   .nav-item:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--hover-bg);
     color: var(--text);
   }
 
   .nav-item.active {
-    background: var(--accent-color);
-    color: white;
+    background: var(--accent-color-soft);
+    color: var(--accent-color);
+    box-shadow: inset 3px 0 0 var(--accent-color);
   }
 
   .nav-item i,
@@ -452,7 +471,7 @@
   }
 
   .bot-stat-box {
-    background: rgba(45, 45, 45, 0.5);
+    background: var(--theme-bg);
     border: 1px solid var(--border-color);
     border-radius: 0.5rem;
     padding: 1rem 1.25rem;
@@ -463,7 +482,7 @@
   }
 
   .bot-stat-box:hover {
-    background: rgba(45, 45, 45, 0.8);
+    background: var(--hover-bg);
     border-color: var(--border-hover);
   }
 
@@ -523,31 +542,34 @@
     justify-content: center;
     font-size: 1.5rem;
     flex-shrink: 0;
-    color: #ffffff;
+    --stat-color: var(--accent-color);
+    color: var(--stat-color);
+    background: color-mix(in srgb, var(--stat-color) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--stat-color) 35%, transparent);
   }
 
   .stat-icon svg {
-    color: #ffffff !important;
+    color: var(--stat-color) !important;
   }
 
   .stat-icon.groups-icon {
-    background: #667eea;
+    --stat-color: var(--stat-channels);
   }
 
   .stat-icon.media-icon {
-    background: #f5576c;
+    --stat-color: var(--stat-roles);
   }
 
   .stat-icon.services-icon {
-    background: #38ef7d;
+    --stat-color: var(--stat-services);
   }
 
   .stat-icon.sonarr-icon {
-    background: #faa61a;
+    --stat-color: var(--stat-commands);
   }
 
   .stat-icon.radarr-icon {
-    background: #f5576c;
+    --stat-color: var(--stat-channels);
   }
 
   .stat-info {
@@ -680,12 +702,12 @@
   }
 
   .service-status.running {
-    background: rgba(56, 239, 125, 0.1);
+    background: color-mix(in srgb, var(--status-online) 12%, transparent);
     color: var(--status-online);
   }
 
   .service-status.stopped {
-    background: rgba(240, 71, 71, 0.1);
+    background: color-mix(in srgb, var(--status-offline) 12%, transparent);
     color: var(--status-offline);
   }
 
@@ -733,26 +755,28 @@
 
   .btn-primary {
     background: var(--accent-color);
-    color: white;
+    color: var(--button-text);
   }
 
   .btn-primary:hover:not(:disabled) {
     background: var(--accent-color-hover);
-    color: white;
+    color: var(--button-text-hover);
   }
 
   .btn-secondary {
-    background: #6c757d;
-    color: white;
+    background: var(--theme-bg-hover);
+    color: var(--text);
+    border: 1px solid var(--border-color);
   }
 
   .btn-secondary:hover:not(:disabled) {
-    background: #5a6268;
+    background: var(--theme-border);
+    color: var(--text-hover);
   }
 
   .btn-success {
     background: var(--success-color);
-    color: white;
+    color: #141414;
   }
 
   .btn-danger {
@@ -762,7 +786,7 @@
 
   .btn-warning {
     background: var(--warning-color);
-    color: white;
+    color: #141414;
   }
 
   .btn-outline {
@@ -772,7 +796,9 @@
   }
 
   .btn-outline:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--hover-bg);
+    border-color: var(--accent-color);
+    color: var(--accent-color);
   }
 
   .btn-sm {
@@ -837,7 +863,8 @@
   textarea:focus {
     outline: none;
     border-color: var(--accent-color);
-    background: rgba(26, 26, 26, 0.8);
+    box-shadow: 0 0 0 3px var(--accent-color-soft);
+    background: var(--input-bg);
   }
 
   .form-input:disabled,
@@ -891,22 +918,22 @@
   }
 
   .badge-success {
-    background: rgba(102, 187, 85, 0.1);
+    background: color-mix(in srgb, var(--success-color) 12%, transparent);
     color: var(--success-color);
   }
 
   .badge-warning {
-    background: rgba(229, 160, 13, 0.1);
+    background: color-mix(in srgb, var(--warning-color) 12%, transparent);
     color: var(--warning-color);
   }
 
   .badge-danger {
-    background: rgba(220, 53, 69, 0.1);
+    background: color-mix(in srgb, var(--danger-color) 12%, transparent);
     color: var(--danger-color);
   }
 
   .badge-info {
-    background: rgba(23, 162, 184, 0.1);
+    background: color-mix(in srgb, var(--info-color) 12%, transparent);
     color: var(--info-color);
   }
 
@@ -997,12 +1024,12 @@
   }
 
   .media-status.continuing {
-    background: rgba(102, 187, 85, 0.1);
+    background: color-mix(in srgb, var(--success-color) 12%, transparent);
     color: var(--success-color);
   }
 
   .media-status.ended {
-    background: rgba(220, 53, 69, 0.1);
+    background: color-mix(in srgb, var(--danger-color) 12%, transparent);
     color: var(--danger-color);
   }
 
@@ -1043,7 +1070,7 @@
   .pagination-btn:hover:not(:disabled) {
     background: var(--primary-color);
     border-color: var(--primary-color);
-    color: white;
+    color: var(--button-text);
   }
 
   .pagination-btn:disabled {
@@ -1058,7 +1085,7 @@
   .pagination-btn.page-number.active {
     background: var(--primary-color);
     border-color: var(--primary-color);
-    color: white;
+    color: var(--button-text);
   }
 
   .pagination-pages {
@@ -1226,18 +1253,18 @@
   }
 
   .version-badge.checking {
-    color: #fff;
-    background-color: #17a2b8;
+    color: #141414;
+    background-color: var(--info-color);
   }
 
   .version-badge.up-to-date {
-    color: #fff;
+    color: #141414;
     background-color: var(--success-color);
   }
 
   .version-badge.update-available {
-    color: #000;
-    background-color: #ffc107;
+    color: #141414;
+    background-color: var(--accent-color);
   }
 
   .version-badge.warning {
@@ -1315,8 +1342,8 @@
   .time-input:focus {
     outline: none;
     border-color: var(--accent-color);
-    background: rgba(26, 26, 26, 0.9);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+    background: var(--input-bg);
+    box-shadow: 0 0 0 3px var(--accent-color-soft);
   }
 
   .time-input::-webkit-calendar-picker-indicator {
@@ -1507,7 +1534,7 @@
 
   .save-status-success {
     background: var(--success-color);
-    color: white;
+    color: #141414;
   }
 
   .save-status-error {
@@ -1589,13 +1616,13 @@
   }
 
   .alert-danger {
-    background: rgba(220, 53, 69, 0.1);
+    background: color-mix(in srgb, var(--danger-color) 12%, transparent);
     border: 1px solid var(--danger-color);
     color: var(--danger-color);
   }
 
   .alert-success {
-    background: rgba(102, 187, 85, 0.1);
+    background: color-mix(in srgb, var(--success-color) 12%, transparent);
     border: 1px solid var(--success-color);
     color: var(--success-color);
   }
@@ -1815,15 +1842,15 @@
 }
 
 .update-status.checking {
-  background: rgba(23, 162, 184, 0.1);
-  border: 1px solid rgba(23, 162, 184, 0.3);
-  color: #17a2b8;
+  background: color-mix(in srgb, var(--info-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--info-color) 35%, transparent);
+  color: var(--info-color);
 }
 
 .update-status.update-available {
-  background: rgba(255, 193, 7, 0.1);
-  border: 1px solid rgba(255, 193, 7, 0.3);
-  color: #ffc107;
+  background: var(--accent-color-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-color) 40%, transparent);
+  color: var(--accent-color);
 }
 
 .update-status.update-available .update-content {
@@ -1835,15 +1862,15 @@
 }
 
 .update-status.up-to-date {
-  background: rgba(40, 167, 69, 0.1);
-  border: 1px solid rgba(40, 167, 69, 0.3);
+  background: color-mix(in srgb, var(--success-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success-color) 35%, transparent);
   color: var(--success-color);
 }
 
 .update-status.error,
 .update-status.warning {
-  background: rgba(220, 53, 69, 0.1);
-  border: 1px solid rgba(220, 53, 69, 0.3);
+  background: color-mix(in srgb, var(--danger-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger-color) 35%, transparent);
   color: var(--danger-color);
 }
 

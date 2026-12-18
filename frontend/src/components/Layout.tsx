@@ -162,7 +162,7 @@ export default function Layout() {
             <Link to="/dashboard" className="navbar-brand">
               <FontAwesomeIcon
                 icon={faPaperPlane}
-                className="w-6 h-6 text-telegram-blue"
+                className="w-6 h-6 text-accent"
               />
               <span>Telegram Bot Manager</span>
             </Link>

@@ -42,6 +42,18 @@ export default {
           DEFAULT: "var(--accent-color)",
           hover: "var(--accent-color-hover)",
         },
+        // StreamNet palette (same names as Komandorr)
+        "theme-primary": "var(--theme-primary)",
+        "theme-primary-hover": "var(--theme-primary-hover)",
+        "theme-accent": "var(--theme-accent)",
+        "theme-bg": "var(--theme-bg)",
+        "theme-bg-dark": "var(--theme-bg-dark)",
+        "theme-bg-card": "var(--theme-bg-card)",
+        "theme-bg-hover": "var(--theme-bg-hover)",
+        "theme-border": "var(--theme-border)",
+        "theme-text": "var(--theme-text)",
+        "theme-text-muted": "var(--theme-text-muted)",
+        "theme-text-hover": "var(--theme-text-hover)",
         stat: {
           channels: "var(--stat-channels)",
           roles: "var(--stat-roles)",
