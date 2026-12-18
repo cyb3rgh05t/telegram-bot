@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import Optional
+import hmac
 import jwt
 import os
 import sys
@@ -11,7 +12,12 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
-from api.main import WEB_AUTH_ENABLED, WEB_SECRET_KEY
+from api.main import (
+    WEB_AUTH_ENABLED,
+    WEB_SECRET_KEY,
+    WEB_USERNAME,
+    WEB_PASSWORD,
+)
 
 router = APIRouter()
 security = HTTPBearer(auto_error=False)
@@ -78,9 +84,15 @@ async def get_current_user(
 
 @router.post("/login", response_model=LoginResponse)
 async def login(request: LoginRequest):
-    """Login endpoint"""
-    # Simple auth - in production use proper password hashing
-    if request.username == "admin" and request.password == "admin":
+    """Login endpoint (credentials come from web.USERNAME / web.PASSWORD in config.json)"""
+    # Constant-time comparison; both checks always run. Refuse if nothing is configured.
+    username_ok = hmac.compare_digest(
+        request.username.encode(), str(WEB_USERNAME).encode()
+    )
+    password_ok = hmac.compare_digest(
+        request.password.encode(), str(WEB_PASSWORD).encode()
+    )
+    if WEB_USERNAME and WEB_PASSWORD and username_ok and password_ok:
         access_token = create_access_token(data={"sub": request.username})
         return LoginResponse(
             access_token=access_token,

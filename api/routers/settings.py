@@ -21,6 +21,28 @@ router = APIRouter()
 # Flag to track if restart is pending
 _restart_pending = False
 
+# Secrets are never sent to the browser; the placeholder means "keep stored value"
+SECRET_MARKERS = ("TOKEN", "API_KEY", "SECRET", "PASSWORD")
+SECRET_MASK = "********"
+
+
+def _is_secret(key: str) -> bool:
+    return any(marker in key.upper() for marker in SECRET_MARKERS)
+
+
+def _mask_section(section: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        key: (SECRET_MASK if _is_secret(key) and value else value)
+        for key, value in section.items()
+    }
+
+
+def _merge_section(new: Dict[str, Any], old: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        key: (old.get(key, "") if _is_secret(key) and value == SECRET_MASK else value)
+        for key, value in new.items()
+    }
+
 
 class SettingsData(BaseModel):
     bot: Dict[str, Any]
@@ -56,17 +78,18 @@ async def get_settings(current_user: User = Depends(get_current_user)):
             config = json.load(f)
 
         return SettingsData(
-            bot=config.get("bot", {}),
+            bot=_mask_section(config.get("bot", {})),
             commands=config.get("commands", {}),
             welcome=config.get("welcome", {}),
             nightmode=config.get("nightmode", {}),
-            tmdb=config.get("tmdb", {}),
-            sonarr=config.get("sonarr", {}),
-            radarr=config.get("radarr", {}),
-            web=config.get("web", {}),
+            tmdb=_mask_section(config.get("tmdb", {})),
+            sonarr=_mask_section(config.get("sonarr", {})),
+            radarr=_mask_section(config.get("radarr", {})),
+            web=_mask_section(config.get("web", {})),
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[WebUI] Failed to read settings: {e}")
+        raise HTTPException(status_code=500, detail="Failed to read settings")
 
 
 @router.post("/update")
@@ -80,8 +103,11 @@ async def update_setting(
         with open(config_path, "r") as f:
             config = json.load(f)
 
-        if update.section not in config:
+        if update.section not in config or not isinstance(config[update.section], dict):
             raise HTTPException(status_code=404, detail="Section not found")
+
+        if _is_secret(update.key) and update.value == SECRET_MASK:
+            return {"success": True, "message": "Setting unchanged"}
 
         config[update.section][update.key] = update.value
 
@@ -89,8 +115,11 @@ async def update_setting(
             json.dump(config, f, indent=4)
 
         return {"success": True, "message": "Setting updated"}
+    except HTTPException:
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[WebUI] Failed to update setting: {e}")
+        raise HTTPException(status_code=500, detail="Failed to update setting")
 
 
 @router.post("/save")
@@ -101,16 +130,24 @@ async def save_settings(
     try:
         config_path = get_config_path()
 
-        config = {
-            "bot": settings.bot,
-            "commands": settings.commands,
-            "welcome": settings.welcome,
-            "nightmode": settings.nightmode,
-            "tmdb": settings.tmdb,
-            "sonarr": settings.sonarr,
-            "radarr": settings.radarr,
-            "web": settings.web,
-        }
+        with open(config_path, "r") as f:
+            config = json.load(f)
+
+        # Merge into the stored config: keeps unknown sections (e.g. "topics") and
+        # stored secrets whose placeholder came back unchanged from the browser
+        for section_name, new_section in (
+            ("bot", settings.bot),
+            ("commands", settings.commands),
+            ("welcome", settings.welcome),
+            ("nightmode", settings.nightmode),
+            ("tmdb", settings.tmdb),
+            ("sonarr", settings.sonarr),
+            ("radarr", settings.radarr),
+            ("web", settings.web),
+        ):
+            config[section_name] = _merge_section(
+                new_section, config.get(section_name, {})
+            )
 
         with open(config_path, "w") as f:
             json.dump(config, f, indent=4)
@@ -129,7 +166,8 @@ async def save_settings(
             "restarting": True,
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(f"[WebUI] Failed to save settings: {e}")
+        raise HTTPException(status_code=500, detail="Failed to save settings")
 
 
 def schedule_bot_restart():

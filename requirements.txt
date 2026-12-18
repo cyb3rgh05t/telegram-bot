@@ -1,12 +1,8 @@
-python-telegram-bot==20.0
-pytz
-python-telegram-bot [job-queue]
-requests
-aiohttp
-asyncio
-pillow
-fastapi==0.109.0
-uvicorn[standard]==0.27.0
-pyjwt==2.8.0
-psutil==5.9.8
-colorama==0.4.6
+python-telegram-bot[job-queue]>=22.7,<23
+requests>=2.32.4,<3
+aiohttp>=3.13,<4
+fastapi>=0.136,<1
+uvicorn[standard]>=0.34,<1
+pyjwt>=2.14,<3
+psutil>=7.0,<8
+colorama>=0.4.6,<1

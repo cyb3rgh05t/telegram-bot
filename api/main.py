@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, FileResponse
 import logging
 import os
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,8 +29,18 @@ WEB_ENABLED = config.get("web", {}).get("ENABLED", True)
 WEB_PORT = config.get("web", {}).get("PORT", 5000)
 WEB_HOST = config.get("web", {}).get("HOST", "0.0.0.0")
 WEB_AUTH_ENABLED = config.get("web", {}).get("AUTH_ENABLED", False)
-WEB_SECRET_KEY = config.get("web", {}).get("SECRET_KEY", "change-me-in-production")
+WEB_USERNAME = config.get("web", {}).get("USERNAME", "")
+WEB_PASSWORD = config.get("web", {}).get("PASSWORD", "")
+WEB_SECRET_KEY = config.get("web", {}).get("SECRET_KEY", "")
 WEB_VERBOSE_LOGGING = config.get("web", {}).get("VERBOSE_LOGGING", False)
+
+# Never sign JWTs with a published/weak key: fall back to a random per-process key
+# (sessions then end on restart until a strong SECRET_KEY is configured)
+if len(WEB_SECRET_KEY) < 32 or WEB_SECRET_KEY.lower().startswith("change-me"):
+    WEB_SECRET_KEY = secrets.token_urlsafe(48)
+    _generated_secret_key = True
+else:
+    _generated_secret_key = False
 
 # Configure logging
 log_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "logs")
@@ -72,6 +83,21 @@ def get_bot_start_time():
 async def lifespan(app: FastAPI):
     """Startup and shutdown events"""
     logger.info("FastAPI starting up...")
+    if not WEB_AUTH_ENABLED:
+        logger.warning(
+            "Web UI authentication is DISABLED: anyone who can reach the Web UI can "
+            "change the bot settings. Set web.AUTH_ENABLED=true with USERNAME/PASSWORD."
+        )
+    elif not (WEB_USERNAME and WEB_PASSWORD):
+        logger.warning(
+            "Web UI authentication is enabled but USERNAME/PASSWORD are not set: "
+            "logins are refused."
+        )
+    elif _generated_secret_key:
+        logger.warning(
+            "web.SECRET_KEY is missing, default or shorter than 32 characters: using a "
+            "random key (logins end on restart). Set a strong SECRET_KEY."
+        )
     logger.info("FastAPI started successfully")
     yield
     logger.info("FastAPI shutting down...")
@@ -95,6 +121,11 @@ async def log_requests(request: Request, call_next):
     if WEB_VERBOSE_LOGGING:
         logger.debug(f"Request: {request.method} {request.url}")
     response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
     if WEB_VERBOSE_LOGGING:
         logger.debug(f"Response: {response.status_code}")
     return response

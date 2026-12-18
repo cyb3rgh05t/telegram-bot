@@ -228,7 +228,7 @@ async def tmdb_search(
 
         params = {"api_key": tmdb_api_key, "query": query, "language": language}
 
-        response = requests.get(url, params=params)
+        response = requests.get(url, params=params, timeout=15)
         response.raise_for_status()
 
         data = response.json()
@@ -237,4 +237,6 @@ async def tmdb_search(
             "total": data.get("total_results", 0),
         }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        # requests errors embed the URL including the TMDb api_key, so don't echo them
+        logger.error(f"TMDb search failed: {type(e).__name__}")
+        raise HTTPException(status_code=502, detail="TMDb request failed")
