@@ -217,6 +217,12 @@ The bot will:
 - Toggle Night Mode for each group
 - See language settings
 
+### Welcome Message
+
+- Edit the text of the welcome message (HTML: `<b>`, `<i>`, `<a href>`; placeholders `{full_name}`, `{first_name}`, `{username}`, `{date_time}`, `{group_name}`)
+- Image URL and the two buttons (text and URL, empty URL = no button)
+- Live preview; test it in Telegram with `/welcome`
+
 ### Settings
 
 - Bot configuration
@@ -252,6 +258,8 @@ Users listed in `bot.ADMIN_IDS` (Telegram user IDs, comma separated, e.g. `"1234
 - `/disable_night_mode` - Disable Night Mode manually
 
 Night Mode and the message restriction only apply to the configured group.
+
+`/welcome` sends a preview of the welcome message to the chat (admins only, also in the private chat with the bot).
 
 ## 💻 Development
 

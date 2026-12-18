@@ -68,10 +68,7 @@ with open(CONFIG_FILE, "r") as config_file:
 TOKEN = config.get("bot").get("TOKEN")
 TIMEZONE = config.get("bot").get("TIMEZONE", "Europe/Berlin")
 LOG_LEVEL = config.get("bot").get("LOG_LEVEL", "INFO").upper()
-# WELCOME
-IMAGE_URL = config.get("welcome").get("IMAGE_URL")
-BUTTON_URL = config.get("welcome").get("BUTTON_URL")
-SUPPORT_URL = config.get("welcome").get("SUPPORT_URL")
+# WELCOME: read at send time from config["welcome"] (see send_welcome)
 # NIGHTMODE
 NIGHTMODE_START = config.get("nightmode").get("NIGHTMODE_START")
 NIGHTMODE_END = config.get("nightmode").get("NIGHTMODE_END")
@@ -1879,44 +1876,90 @@ def escape_markdown(text):
     return re.sub(r"([_`\[\]()~>#+\-=|{}.!])", r"\\\1", text)
 
 
+# Default welcome text (HTML). Placeholders: {full_name} {first_name} {username} {date_time} {group_name}
+DEFAULT_WELCOME_MESSAGE = (
+    "🎉 Howdy, <b>{full_name}</b>!\n\n"
+    "Vielen Dank, dass du diesen <b>Service</b> ausgewählt hast ❤️.\n\n"
+    "Username: <b>{username}</b>\n"
+    "Beitritt: <b>{date_time}</b>\n\n"
+    "Wir hoffen, du hast eine gute Unterhaltung mit <b>StreamNet TV</b>.\n\n"
+    "Bei Fragen einfach in den verschiedenen <b>Kategorien</b> schreiben.\n\n"
+    "Happy streamnet-ing 📺"
+)
+
+
+def render_welcome_message(template, member, chat):
+    username = f"@{member.username}" if member.username else member.full_name
+    values = {
+        "full_name": member.full_name,
+        "first_name": member.first_name,
+        "username": username,
+        "date_time": get_current_time().strftime("%d.%m.%Y %H:%M:%S"),
+        "group_name": chat.title or "",
+    }
+    message = template
+    for key, value in values.items():
+        message = message.replace("{" + key + "}", html.escape(value or ""))
+    return message
+
+
+# Send the welcome message (text, image and buttons come from config.json "welcome")
+async def send_welcome(chat, member):
+    settings = config.get("welcome", {})
+    image_url = (settings.get("IMAGE_URL") or "").strip()
+    template = settings.get("MESSAGE") or DEFAULT_WELCOME_MESSAGE
+    message = render_welcome_message(template, member, chat)
+
+    buttons = []
+    for text_key, url_key, default_text in (
+        ("BUTTON1_TEXT", "BUTTON_URL", "StreamNet TV Store"),
+        ("BUTTON2_TEXT", "SUPPORT_URL", "StreamNet Club Spende"),
+    ):
+        url = (settings.get(url_key) or "").strip()
+        if url:
+            buttons.append(
+                [InlineKeyboardButton(settings.get(text_key) or default_text, url=url)]
+            )
+    keyboard = InlineKeyboardMarkup(buttons) if buttons else None
+
+    # Telegram limits photo captions to 1024 visible characters
+    visible_length = len(re.sub(r"<[^>]+>", "", html.unescape(message)))
+    try:
+        if image_url and visible_length <= 1024:
+            await chat.send_photo(
+                photo=image_url,
+                caption=message,
+                parse_mode="HTML",
+                reply_markup=keyboard,
+            )
+        else:
+            if image_url:
+                await chat.send_photo(photo=image_url)
+            await chat.send_message(
+                message, parse_mode="HTML", reply_markup=keyboard
+            )
+    except telegram.error.BadRequest as e:
+        logger.warning(f"Welcome message was rejected by Telegram ({e}), sending text only")
+        try:
+            await chat.send_message(message, parse_mode="HTML", reply_markup=keyboard)
+        except telegram.error.BadRequest:
+            plain = re.sub(r"<[^>]+>", "", html.unescape(message))
+            await chat.send_message(plain, reply_markup=keyboard)
+
+
 # Function to welcome new members
 async def welcome_new_members(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     for member in update.message.new_chat_members:
         logger.info(f"New member '{member.full_name}' joined the group.")
+        await send_welcome(update.message.chat, member)
 
-        # Define the buttons
-        button1 = InlineKeyboardButton("StreamNet TV Store", url=BUTTON_URL)
-        button2 = InlineKeyboardButton("StreamNet Club Spende", url=SUPPORT_URL)
 
-        # Add both buttons to the keyboard
-        keyboard = InlineKeyboardMarkup([[button1], [button2]])
-
-        now = get_current_time()
-        date_time = now.strftime("%d.%m.%Y %H:%M:%S")
-        username = (
-            f"@{escape_markdown(member.username)}"
-            if member.username
-            else escape_markdown(member.full_name)
-        )
-
-        welcome_message = (
-            f"\n🎉 Howdy, **{escape_markdown(member.full_name)}**!\n\n"
-            "Vielen Dank, dass du diesen **Service** ausgewählt hast ❤️.\n\n"
-            f"Username: **{username}**\n"
-            f"Beitritt: **{date_time}**\n\n"
-            "Wir hoffen, du hast eine gute Unterhaltung mit **StreamNet TV**.\n\n"
-            "Bei Fragen einfach in den verschiedenen **Kategorien** schreiben.\n\n"
-            "Happy streamnet-ing 📺"
-        )
-
-        await update.message.chat.send_photo(
-            photo=IMAGE_URL,
-            caption=welcome_message,
-            parse_mode="Markdown",
-            reply_markup=keyboard,
-        )
+# Preview of the welcome message for admins (also in the private chat with the bot)
+@admin_required
+async def welcome_preview(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await send_welcome(update.effective_chat, update.effective_user)
 
 
 # Help command function
@@ -1924,6 +1967,7 @@ async def help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     help_text = (
         "Hier sind die Befehle, die du verwenden kannst:\n\n"
         "/start  - Bot Willkommensnachricht\n"
+        "/welcome  - Vorschau der Willkommensnachricht (nur Admins)\n"
         "/set_group_id  - Setze die Gruppen-ID (nur in der Gruppe, nur wenn nicht in der config.json festgelegt)\n"
         "/set_language [code]  - TMDB-Sprache für Mediensuche (standard: en)\n"
         "/enable_night_mode  - Aktiviere den Nachtmodus\n"
@@ -2103,7 +2147,7 @@ def run_bot():
             application.add_handler(CommandHandler(START_COMMAND, start))
             application.add_handler(CommandHandler(HELP_COMMAND, help))
             application.add_handler(
-                CommandHandler(WELCOME_COMMAND, welcome_new_members)
+                CommandHandler(WELCOME_COMMAND, welcome_preview)
             )
             application.add_handler(CommandHandler(SET_GROUP_ID_COMMAND, set_group_id))
             application.add_handler(CommandHandler(TMDB_LANGUAGE_COMMAND, set_language))

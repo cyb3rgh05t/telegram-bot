@@ -178,6 +178,10 @@ if frontend_dist.exists():
     app.mount(
         "/assets", StaticFiles(directory=str(frontend_dist / "assets")), name="assets"
     )
+    if (frontend_dist / "fonts").exists():
+        app.mount(
+            "/fonts", StaticFiles(directory=str(frontend_dist / "fonts")), name="fonts"
+        )
     logger.info(f"Serving static files from {frontend_dist}")
 
 
