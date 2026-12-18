@@ -3,6 +3,7 @@
         "TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
         "TIMEZONE": "Europe/Berlin",
         "GROUP_CHAT_ID": "",
+        "ADMIN_IDS": "",
         "LOG_LEVEL": "INFO"
     },
     "commands": {

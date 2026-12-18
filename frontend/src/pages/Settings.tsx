@@ -220,6 +220,24 @@ export default function Settings() {
               />
             </div>
             <div className="form-group">
+              <label className="form-label">
+                Admin IDs (comma separated Telegram user IDs)
+              </label>
+              <input
+                type="text"
+                placeholder="123456789, 987654321"
+                value={
+                  Array.isArray(settings.bot.ADMIN_IDS)
+                    ? settings.bot.ADMIN_IDS.join(", ")
+                    : String(settings.bot.ADMIN_IDS ?? "")
+                }
+                onChange={(e) =>
+                  updateSetting("bot", "ADMIN_IDS", e.target.value)
+                }
+                className="form-control"
+              />
+            </div>
+            <div className="form-group">
               <label className="form-label">Log Level</label>
               <select
                 value={String(settings.bot.LOG_LEVEL || "INFO")}

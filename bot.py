@@ -443,11 +443,36 @@ def parse_config_group_chat_id():
         return None
 
 
+# Telegram user IDs from config.json (bot.ADMIN_IDS) that count as admins in every chat,
+# including the private chat with the bot. Accepts a list or "123, 456".
+ADMIN_IDS = set()
+
+
+def parse_admin_ids():
+    value = config.get("bot", {}).get("ADMIN_IDS")
+    if value is None:
+        return set()
+    items = value if isinstance(value, list) else re.split(r"[,;\s]+", str(value))
+    admin_ids = set()
+    for item in items:
+        item = str(item).strip()
+        if not item:
+            continue
+        try:
+            admin_ids.add(int(item))
+        except ValueError:
+            logger.error(f"Invalid entry '{item}' in bot.ADMIN_IDS (expected a number). Ignoring it.")
+    return admin_ids
+
+
 # Check group data in database
 def initialize_group_data():
-    global GROUP_CHAT_ID, LANGUAGE, CONFIG_GROUP_CHAT_ID
+    global GROUP_CHAT_ID, LANGUAGE, CONFIG_GROUP_CHAT_ID, ADMIN_IDS
     group_chat_id, language = load_group_data()
     language = language or DEFAULT_LANGUAGE
+
+    ADMIN_IDS = parse_admin_ids()
+    logger.info(f"→ ADMIN IDS from config.json: {len(ADMIN_IDS)} configured")
 
     CONFIG_GROUP_CHAT_ID = parse_config_group_chat_id()
     if CONFIG_GROUP_CHAT_ID is not None:
@@ -1410,13 +1435,17 @@ async def add_media_response(
 
 # Function for admin commands
 def admin_required(func):
+    @functools.wraps(func)
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
-        chat_id = update.effective_chat.id
+        chat = update.effective_chat
         user_id = update.effective_user.id
 
-        # Check if the user is an admin
-        member = await context.bot.get_chat_member(chat_id, user_id)
-        is_admin = member.status in ("administrator", "creator")
+        # Admins listed in config.json (bot.ADMIN_IDS) are admins everywhere,
+        # all others need to be a group admin (there are no admins in private chats)
+        is_admin = user_id in ADMIN_IDS
+        if not is_admin and chat.type != "private":
+            member = await context.bot.get_chat_member(chat.id, user_id)
+            is_admin = member.status in ("administrator", "creator")
 
         if not is_admin:
             await update.message.reply_text(
@@ -1429,10 +1458,13 @@ def admin_required(func):
 
 
 # Group-bound commands only work in the configured group
+# (and in the private chat with the bot for the admins from bot.ADMIN_IDS)
 def configured_group_only(func):
     @functools.wraps(func)
     async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
-        if GROUP_CHAT_ID and update.effective_chat.id != GROUP_CHAT_ID:
+        chat = update.effective_chat
+        private_admin = chat.type == "private" and update.effective_user.id in ADMIN_IDS
+        if GROUP_CHAT_ID and chat.id != GROUP_CHAT_ID and not private_admin:
             await update.message.reply_text(
                 "🚫 Dieser Befehl kann nur in der konfigurierten Gruppe verwendet werden."
             )
@@ -1688,9 +1720,11 @@ async def restrict_night_mode(
         chat_id = update.effective_chat.id
 
         try:
-            # Check the status of the user in the chat
-            member = await context.bot.get_chat_member(chat_id, user_id)
-            is_admin = member.status in ("administrator", "creator")
+            # Check the status of the user in the chat (config admins are always exempt)
+            is_admin = user_id in ADMIN_IDS
+            if not is_admin:
+                member = await context.bot.get_chat_member(chat_id, user_id)
+                is_admin = member.status in ("administrator", "creator")
 
             # If the user is not an admin, delete their message
             if not is_admin:
@@ -1744,6 +1778,11 @@ async def refresh_group_name(context: ContextTypes.DEFAULT_TYPE) -> None:
 @admin_required
 async def set_group_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     global GROUP_CHAT_ID
+    if update.effective_chat.type == "private":
+        await update.message.reply_text(
+            "ℹ️ Dieser Befehl muss in der Gruppe ausgeführt werden, die registriert werden soll."
+        )
+        return
     if CONFIG_GROUP_CHAT_ID is not None:
         await update.message.reply_text(
             "ℹ️ Die Gruppen-ID ist in der config.json (bot.GROUP_CHAT_ID) festgelegt und kann nicht per Befehl geändert werden."
@@ -1845,7 +1884,7 @@ async def help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     help_text = (
         "Hier sind die Befehle, die du verwenden kannst:\n\n"
         "/start  - Bot Willkommensnachricht\n"
-        "/set_group_id  - Setze die Gruppen-ID (nur wenn nicht in der config.json festgelegt)\n"
+        "/set_group_id  - Setze die Gruppen-ID (nur in der Gruppe, nur wenn nicht in der config.json festgelegt)\n"
         "/set_language [code]  - TMDB-Sprache für Mediensuche (standard: en)\n"
         "/enable_night_mode  - Aktiviere den Nachtmodus\n"
         "/disable_night_mode - Deaktiviere den Nachtmodus\n"

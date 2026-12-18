@@ -242,7 +242,9 @@ The bot will:
 - `/search <title>` - Search for a movie or TV series and request it
 - `/help` - Show available commands
 
-### Admin Commands (group admins, only in the configured group)
+### Admin Commands (group admins or `bot.ADMIN_IDS`, only for the configured group)
+
+Users listed in `bot.ADMIN_IDS` (Telegram user IDs, comma separated, e.g. `"123456789, 987654321"`) count as admins everywhere and can also use these commands in the private chat with the bot. They are also exempt from the Night Mode message filter.
 
 - `/set_group_id` - Register the current group (only if `bot.GROUP_CHAT_ID` is not set in `config.json`; works in any group where you are admin)
 - `/set_language <code>` - Set the TMDb language (de, en, es, fr, it, pt, ru, ja, ko, zh)
