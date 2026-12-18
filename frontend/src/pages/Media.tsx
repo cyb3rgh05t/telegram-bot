@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
+import {
+  Film,
+  Tv,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from "lucide-react";
 import api from "@/lib/api";
 import { useCache } from "@/contexts/CacheContext";
 import LoadingSpinner from "@/components/LoadingSpinner";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faFilm,
-  faSearch,
-  faChevronLeft,
-  faChevronRight,
-  faAnglesLeft,
-  faAnglesRight,
-} from "@fortawesome/free-solid-svg-icons";
+import PageHeader from "@/components/PageHeader";
+import Panel from "@/components/Panel";
 
 interface MediaItem {
   id: number;
@@ -22,12 +24,11 @@ interface MediaItem {
 }
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const ITEMS_PER_PAGE = 24; // Show 24 items per page (good for grid layout)
+const ITEMS_PER_PAGE = 24;
 
 export default function Media() {
   const cache = useCache();
 
-  // Initialize state from cache immediately
   const cachedSonarr = cache.get<MediaItem[]>("media_sonarr");
   const cachedRadarr = cache.get<MediaItem[]>("media_radarr");
 
@@ -37,16 +38,16 @@ export default function Media() {
   const [radarrMedia, setRadarrMedia] = useState<MediaItem[]>(
     cachedRadarr || [],
   );
-  const [loading, setLoading] = useState(!cachedSonarr && !cachedRadarr); // Only loading if no cache
+  const [loading, setLoading] = useState(!cachedSonarr && !cachedRadarr);
   const [activeTab, setActiveTab] = useState<"sonarr" | "radarr">("sonarr");
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
     fetchMedia();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reset page when switching tabs or searching
   useEffect(() => {
     setCurrentPage(1);
   }, [activeTab, search]);
@@ -55,7 +56,6 @@ export default function Media() {
     const sonarrStale = cache.isStale("media_sonarr", CACHE_TTL);
     const radarrStale = cache.isStale("media_radarr", CACHE_TTL);
 
-    // If both are cached and fresh, no need to fetch
     if (
       !sonarrStale &&
       !radarrStale &&
@@ -66,7 +66,6 @@ export default function Media() {
       return;
     }
 
-    // Fetch fresh data in background (don't show loading if we have cached data)
     try {
       const [sonarrRes, radarrRes] = await Promise.all([
         sonarrStale
@@ -77,15 +76,10 @@ export default function Media() {
           : Promise.resolve({ data: { items: radarrMedia } }),
       ]);
 
-      const sonarrData = sonarrRes.data.items;
-      const radarrData = radarrRes.data.items;
-
-      setSonarrMedia(sonarrData);
-      setRadarrMedia(radarrData);
-
-      // Update cache
-      cache.set("media_sonarr", sonarrData, CACHE_TTL);
-      cache.set("media_radarr", radarrData, CACHE_TTL);
+      setSonarrMedia(sonarrRes.data.items);
+      setRadarrMedia(radarrRes.data.items);
+      cache.set("media_sonarr", sonarrRes.data.items, CACHE_TTL);
+      cache.set("media_radarr", radarrRes.data.items, CACHE_TTL);
     } catch (error) {
       console.error("Failed to fetch media:", error);
     } finally {
@@ -102,7 +96,6 @@ export default function Media() {
     item.title.toLowerCase().includes(search.toLowerCase()),
   );
 
-  // Pagination calculations
   const totalItems = filteredMedia.length;
   const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -112,120 +105,124 @@ export default function Media() {
   const goToPage = (page: number) => {
     if (page >= 1 && page <= totalPages) {
       setCurrentPage(page);
-      // Scroll to top of media grid
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
+  const tabClass = (active: boolean) =>
+    `adm-btn ${active ? "adm-btn-primary" : ""}`;
+
+  const pageButton = "adm-btn !min-w-[32px] !px-0";
+
   return (
-    <div className="media-page">
-      <div className="page-header">
-        <h1>
-          <FontAwesomeIcon icon={faFilm} /> Media Library
-        </h1>
-        <p className="subtitle">Browse your Sonarr and Radarr media</p>
-      </div>
+    <>
+      <PageHeader
+        icon={Film}
+        title="Media Library"
+        subtitle="Browse your Sonarr and Radarr media"
+      />
 
-      {/* Tabs */}
-      <div className="tabs">
-        <button
-          className={`tab-button ${activeTab === "sonarr" ? "active" : ""}`}
-          onClick={() => setActiveTab("sonarr")}
-        >
-          Sonarr ({sonarrMedia.length})
-        </button>
-        <button
-          className={`tab-button ${activeTab === "radarr" ? "active" : ""}`}
-          onClick={() => setActiveTab("radarr")}
-        >
-          Radarr ({radarrMedia.length})
-        </button>
-      </div>
-
-      {/* Search */}
-      <div className="search-box">
-        <FontAwesomeIcon icon={faSearch} className="search-icon" />
-        <input
-          type="text"
-          placeholder="Search media..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="search-input"
-        />
-      </div>
-
-      {/* Pagination Info */}
-      {totalItems > 0 && (
-        <div className="pagination-info">
-          Showing {startIndex + 1}-{Math.min(endIndex, totalItems)} of{" "}
-          {totalItems} items
-        </div>
-      )}
-
-      {/* Media Grid */}
-      <div
-        className={`media-grid ${activeTab === "sonarr" ? "sonarr-grid" : "radarr-grid"}`}
-      >
-        {paginatedMedia.length === 0 ? (
-          <div className="empty-state">
-            <p>No media found</p>
+      <Panel>
+        <div className="flex flex-col md:flex-row md:items-center gap-3">
+          <div className="flex gap-2">
+            <button
+              className={tabClass(activeTab === "sonarr")}
+              onClick={() => setActiveTab("sonarr")}
+            >
+              <Tv /> Sonarr ({sonarrMedia.length})
+            </button>
+            <button
+              className={tabClass(activeTab === "radarr")}
+              onClick={() => setActiveTab("radarr")}
+            >
+              <Film /> Radarr ({radarrMedia.length})
+            </button>
           </div>
-        ) : (
-          paginatedMedia.map((item) => (
-            <div key={item.id} className="media-card">
-              {item.poster ? (
-                <img
-                  src={item.poster}
-                  alt={item.title}
-                  className={`media-poster ${activeTab === "sonarr" ? "sonarr-poster" : "radarr-poster"}`}
-                  loading="lazy"
-                />
-              ) : (
-                <div
-                  className={`media-poster-placeholder ${activeTab === "sonarr" ? "sonarr-poster" : "radarr-poster"}`}
-                >
-                  <FontAwesomeIcon icon={faFilm} />
-                </div>
-              )}
-              <div className="media-info">
-                <h3 className="media-title">{item.title}</h3>
-                {item.year && <p className="media-year">{item.year}</p>}
-                <span className={`media-status ${item.status}`}>
-                  {item.status}
-                </span>
-              </div>
-            </div>
-          ))
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-theme-text-muted" />
+            <input
+              type="text"
+              placeholder="Search media..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="adm-field !pl-9"
+            />
+          </div>
+        </div>
+
+        {totalItems > 0 && (
+          <p className="text-xs text-theme-text-muted">
+            Showing{" "}
+            <span className="adm-num text-theme-text">
+              {startIndex + 1}-{Math.min(endIndex, totalItems)}
+            </span>{" "}
+            of <span className="adm-num text-theme-text">{totalItems}</span>{" "}
+            items
+          </p>
         )}
-      </div>
 
-      {/* Pagination Controls */}
-      {totalPages > 1 && (
-        <div className="pagination-controls">
-          <button
-            className="pagination-btn"
-            onClick={() => goToPage(1)}
-            disabled={currentPage === 1}
-            title="First page"
-          >
-            <FontAwesomeIcon icon={faAnglesLeft} />
-          </button>
-          <button
-            className="pagination-btn"
-            onClick={() => goToPage(currentPage - 1)}
-            disabled={currentPage === 1}
-            title="Previous page"
-          >
-            <FontAwesomeIcon icon={faChevronLeft} />
-          </button>
+        {paginatedMedia.length === 0 ? (
+          <p className="text-center text-theme-text-muted py-10">
+            No media found
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8 gap-3">
+            {paginatedMedia.map((item) => (
+              <div
+                key={item.id}
+                className="adm-metric bg-theme-bg border rounded-lg overflow-hidden flex flex-col"
+              >
+                {item.poster ? (
+                  <img
+                    src={item.poster}
+                    alt={item.title}
+                    className="w-full aspect-[2/3] object-cover bg-theme-bg-dark"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="w-full aspect-[2/3] grid place-items-center bg-theme-bg-dark text-theme-text-muted">
+                    <Film className="w-8 h-8" />
+                  </div>
+                )}
+                <div className="p-2.5 space-y-1">
+                  <h3 className="!text-[13px] text-theme-text line-clamp-2 leading-snug">
+                    {item.title}
+                  </h3>
+                  {item.year && (
+                    <p className="adm-num text-xs text-theme-text-muted">
+                      {item.year}
+                    </p>
+                  )}
+                  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize border border-theme-border bg-theme-bg-hover text-theme-text-muted">
+                    {item.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-          <div className="pagination-pages">
-            {/* Show page numbers */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-center gap-1.5 flex-wrap">
+            <button
+              className={pageButton}
+              onClick={() => goToPage(1)}
+              disabled={currentPage === 1}
+              title="First page"
+            >
+              <ChevronsLeft />
+            </button>
+            <button
+              className={pageButton}
+              onClick={() => goToPage(currentPage - 1)}
+              disabled={currentPage === 1}
+              title="Previous page"
+            >
+              <ChevronLeft />
+            </button>
             {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
               let pageNum: number;
-              if (totalPages <= 5) {
-                pageNum = i + 1;
-              } else if (currentPage <= 3) {
+              if (totalPages <= 5 || currentPage <= 3) {
                 pageNum = i + 1;
               } else if (currentPage >= totalPages - 2) {
                 pageNum = totalPages - 4 + i;
@@ -235,33 +232,32 @@ export default function Media() {
               return (
                 <button
                   key={pageNum}
-                  className={`pagination-btn page-number ${currentPage === pageNum ? "active" : ""}`}
+                  className={`${pageButton} ${currentPage === pageNum ? "adm-btn-primary" : ""}`}
                   onClick={() => goToPage(pageNum)}
                 >
                   {pageNum}
                 </button>
               );
             })}
+            <button
+              className={pageButton}
+              onClick={() => goToPage(currentPage + 1)}
+              disabled={currentPage === totalPages}
+              title="Next page"
+            >
+              <ChevronRight />
+            </button>
+            <button
+              className={pageButton}
+              onClick={() => goToPage(totalPages)}
+              disabled={currentPage === totalPages}
+              title="Last page"
+            >
+              <ChevronsRight />
+            </button>
           </div>
-
-          <button
-            className="pagination-btn"
-            onClick={() => goToPage(currentPage + 1)}
-            disabled={currentPage === totalPages}
-            title="Next page"
-          >
-            <FontAwesomeIcon icon={faChevronRight} />
-          </button>
-          <button
-            className="pagination-btn"
-            onClick={() => goToPage(totalPages)}
-            disabled={currentPage === totalPages}
-            title="Last page"
-          >
-            <FontAwesomeIcon icon={faAnglesRight} />
-          </button>
-        </div>
-      )}
-    </div>
+        )}
+      </Panel>
+    </>
   );
 }

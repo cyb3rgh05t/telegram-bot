@@ -7,6 +7,7 @@ import Dashboard from "./pages/Dashboard";
 import Settings from "./pages/Settings";
 import Media from "./pages/Media";
 import Groups from "./pages/Groups";
+import Welcome from "./pages/Welcome";
 import About from "./pages/About";
 import ProtectedRoute from "./components/ProtectedRoute";
 
@@ -30,6 +31,7 @@ function App() {
               <Route path="settings" element={<Settings />} />
               <Route path="media" element={<Media />} />
               <Route path="groups" element={<Groups />} />
+              <Route path="welcome" element={<Welcome />} />
               <Route path="about" element={<About />} />
             </Route>
           </Routes>

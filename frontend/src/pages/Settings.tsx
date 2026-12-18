@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
+import { Settings as SettingsIcon, Save, Eye, EyeOff, Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
 import api from "@/lib/api";
 import { useCache } from "@/contexts/CacheContext";
 import LoadingSpinner from "@/components/LoadingSpinner";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faCog,
-  faSave,
-  faEye,
-  faEyeSlash,
-} from "@fortawesome/free-solid-svg-icons";
+import PageHeader from "@/components/PageHeader";
+import Panel from "@/components/Panel";
 
-interface SettingsData {
-  bot: Record<string, string | number | boolean>;
+export interface SettingsData {
+  bot: Record<string, string | number | boolean | string[]>;
   commands: Record<string, string>;
   welcome: Record<string, string>;
   nightmode: Record<string, string>;
@@ -21,7 +18,40 @@ interface SettingsData {
   web: Record<string, string | number | boolean>;
 }
 
+type Section = keyof SettingsData;
+
 const CACHE_TTL = 10 * 60 * 1000; // 10 minutes
+
+const LANGUAGES = [
+  ["de", "Deutsch (de)"],
+  ["en", "English (en)"],
+  ["es", "Español (es)"],
+  ["fr", "Français (fr)"],
+  ["it", "Italiano (it)"],
+  ["pt", "Português (pt)"],
+  ["ru", "Русский (ru)"],
+  ["ja", "日本語 (ja)"],
+  ["ko", "한국어 (ko)"],
+  ["zh", "中文 (zh)"],
+];
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <label className="adm-form-label">{label}</label>
+      {children}
+      {hint && <p className="adm-hint">{hint}</p>}
+    </div>
+  );
+}
 
 export default function Settings() {
   const cache = useCache();
@@ -29,89 +59,66 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const [message, setMessage] = useState("");
-  const [showSecrets, setShowSecrets] = useState({
-    botToken: false,
-    sonarrApiKey: false,
-    radarrApiKey: false,
-    tmdbApiKey: false,
-  });
-
-  const toggleSecret = (field: keyof typeof showSecrets) => {
-    setShowSecrets((prev) => ({
-      ...prev,
-      [field]: !prev[field],
-    }));
-  };
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+  const [shown, setShown] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
+    const fetchSettings = async () => {
+      const cached = cache.get<SettingsData>("settings");
+      if (cached && !cache.isStale("settings", CACHE_TTL)) {
+        setSettings(cached);
+        setLoading(false);
+        return;
+      }
+      try {
+        const response = await api.get<SettingsData>("/settings/");
+        setSettings(response.data);
+        cache.set("settings", response.data, CACHE_TTL);
+      } catch (error) {
+        console.error("Failed to fetch settings:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchSettings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const fetchSettings = async () => {
-    // Check cache first
-    const cachedSettings = cache.get<SettingsData>("settings");
-
-    if (cachedSettings && !cache.isStale("settings", CACHE_TTL)) {
-      setSettings(cachedSettings);
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const response = await api.get<SettingsData>("/settings/");
-      setSettings(response.data);
-      cache.set("settings", response.data, CACHE_TTL);
-    } catch (error) {
-      console.error("Failed to fetch settings:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSave = async () => {
     if (!settings) return;
-
     setSaving(true);
-    setMessage("");
+    setMessage(null);
 
     try {
       const response = await api.post("/settings/save", settings);
-      // Update cache after successful save
       cache.set("settings", settings, CACHE_TTL);
 
-      // Check if bot is restarting
       if (response.data.restarting) {
         setRestarting(true);
-        setMessage("Settings saved! Bot is restarting...");
-
-        // Wait for bot to restart and reload page
-        setTimeout(() => {
-          window.location.reload();
-        }, 5000);
+        setMessage({ ok: true, text: "Settings saved! Bot is restarting..." });
+        setTimeout(() => window.location.reload(), 5000);
       } else {
-        setMessage("Settings saved successfully!");
-        setTimeout(() => setMessage(""), 3000);
+        setMessage({ ok: true, text: "Settings saved successfully!" });
+        setTimeout(() => setMessage(null), 3000);
       }
-    } catch (error) {
-      setMessage("Failed to save settings");
+    } catch {
+      setMessage({ ok: false, text: "Failed to save settings" });
     } finally {
       setSaving(false);
     }
   };
 
-  const updateSetting = (
-    section: keyof SettingsData,
+  const update = (
+    section: Section,
     key: string,
     value: string | number | boolean,
   ) => {
     if (!settings) return;
     setSettings({
       ...settings,
-      [section]: {
-        ...settings[section],
-        [key]: value,
-      },
+      [section]: { ...settings[section], [key]: value },
     });
   };
 
@@ -119,373 +126,170 @@ export default function Settings() {
     return <LoadingSpinner message="Loading settings..." />;
   }
 
-  return (
-    <div className="settings-page">
-      <div className="page-header flex justify-between items-center">
-        <div>
-          <h1>
-            <FontAwesomeIcon icon={faCog} /> Settings
-          </h1>
-          <p className="subtitle">Configure your Telegram bot</p>
-        </div>
+  const text = (section: Section, key: string, placeholder?: string) => (
+    <input
+      type="text"
+      className="adm-field"
+      placeholder={placeholder}
+      value={String((settings[section] as Record<string, unknown>)[key] ?? "")}
+      onChange={(e) => update(section, key, e.target.value)}
+    />
+  );
+
+  const secret = (section: Section, key: string) => {
+    const id = `${section}.${key}`;
+    return (
+      <div className="relative">
+        <input
+          type={shown[id] ? "text" : "password"}
+          className="adm-field !pr-11"
+          value={String((settings[section] as Record<string, unknown>)[key] ?? "")}
+          onChange={(e) => update(section, key, e.target.value)}
+          autoComplete="off"
+        />
         <button
-          onClick={handleSave}
-          disabled={saving || restarting}
-          className="btn btn-primary"
+          type="button"
+          onClick={() => setShown({ ...shown, [id]: !shown[id] })}
+          className="absolute inset-y-0 right-0 px-3 text-theme-text-muted hover:text-theme-text"
+          title={shown[id] ? "Hide" : "Show"}
         >
-          <FontAwesomeIcon icon={faSave} />
-          {restarting
-            ? " Restarting..."
-            : saving
-              ? " Saving..."
-              : " Save Settings"}
+          {shown[id] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
         </button>
       </div>
+    );
+  };
+
+  const adminIds = Array.isArray(settings.bot.ADMIN_IDS)
+    ? settings.bot.ADMIN_IDS.join(", ")
+    : String(settings.bot.ADMIN_IDS ?? "");
+
+  return (
+    <>
+      <PageHeader
+        icon={SettingsIcon}
+        title="Settings"
+        subtitle="Configure your Telegram bot"
+        actions={
+          <button
+            onClick={handleSave}
+            disabled={saving || restarting}
+            className="adm-btn adm-btn-primary w-full sm:w-auto"
+          >
+            {saving || restarting ? <Loader2 className="animate-spin" /> : <Save />}
+            {restarting ? "Restarting..." : saving ? "Saving..." : "Save Settings"}
+          </button>
+        }
+      />
 
       {message && (
         <div
-          className={`save-status ${message.includes("success") || message.includes("restarting") ? "save-status-success" : "save-status-error"}`}
+          className={`px-4 py-3 rounded-lg border text-sm font-semibold ${
+            message.ok
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+              : "bg-red-500/10 border-red-500/30 text-red-400"
+          }`}
         >
-          {message}
+          {message.text}
         </div>
       )}
 
-      {restarting && (
-        <div
-          className="card"
-          style={{
-            background: "var(--warning)",
-            color: "#000",
-            textAlign: "center",
-            padding: "1rem",
-          }}
-        >
-          <p>
-            <strong>🔄 Bot is restarting...</strong>
-          </p>
-          <p>Page will reload automatically in a few seconds.</p>
+      <Panel title="Bot Configuration">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Bot Token">{secret("bot", "TOKEN")}</Field>
+          <Field label="Timezone">{text("bot", "TIMEZONE", "Europe/Berlin")}</Field>
+          <Field
+            label="Group Chat ID"
+            hint="Takes precedence over /set_group_id. Night mode and admin commands only apply to this group."
+          >
+            {text("bot", "GROUP_CHAT_ID", "-1001234567890")}
+          </Field>
+          <Field
+            label="Admin IDs"
+            hint="Comma separated Telegram user IDs. These users may use the admin commands in the private chat with the bot."
+          >
+            <input
+              type="text"
+              className="adm-field"
+              placeholder="123456789, 987654321"
+              value={adminIds}
+              onChange={(e) => update("bot", "ADMIN_IDS", e.target.value)}
+            />
+          </Field>
+          <Field label="Log Level">
+            <select
+              className="adm-field"
+              value={String(settings.bot.LOG_LEVEL || "INFO")}
+              onChange={(e) => update("bot", "LOG_LEVEL", e.target.value)}
+            >
+              {["DEBUG", "INFO", "WARNING", "ERROR"].map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
-      )}
+      </Panel>
 
-      {/* Bot Settings */}
-      <div className="card">
-        <div className="card-header">
-          <h3>Bot Configuration</h3>
-        </div>
-        <div className="card-body">
-          <div className="form-grid">
-            <div className="form-group">
-              <label className="form-label">Bot Token</label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showSecrets.botToken ? "text" : "password"}
-                  value={String(settings.bot.TOKEN || "")}
-                  onChange={(e) =>
-                    updateSetting("bot", "TOKEN", e.target.value)
-                  }
-                  className="form-control"
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleSecret("botToken")}
-                  className="password-toggle-btn"
-                >
-                  <FontAwesomeIcon
-                    icon={showSecrets.botToken ? faEyeSlash : faEye}
-                  />
-                </button>
-              </div>
-            </div>
-            <div className="form-group">
-              <label className="form-label">Timezone</label>
-              <input
-                type="text"
-                value={String(settings.bot.TIMEZONE || "")}
-                onChange={(e) =>
-                  updateSetting("bot", "TIMEZONE", e.target.value)
-                }
-                className="form-control"
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Group Chat ID</label>
-              <input
-                type="text"
-                placeholder="-1001234567890"
-                value={String(settings.bot.GROUP_CHAT_ID ?? "")}
-                onChange={(e) =>
-                  updateSetting("bot", "GROUP_CHAT_ID", e.target.value)
-                }
-                className="form-control"
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">
-                Admin IDs (comma separated Telegram user IDs)
-              </label>
-              <input
-                type="text"
-                placeholder="123456789, 987654321"
-                value={
-                  Array.isArray(settings.bot.ADMIN_IDS)
-                    ? settings.bot.ADMIN_IDS.join(", ")
-                    : String(settings.bot.ADMIN_IDS ?? "")
-                }
-                onChange={(e) =>
-                  updateSetting("bot", "ADMIN_IDS", e.target.value)
-                }
-                className="form-control"
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Log Level</label>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
+        <Panel title="Sonarr Configuration">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Sonarr URL">{text("sonarr", "URL", "http://sonarr:8989")}</Field>
+            <Field label="API Key">{secret("sonarr", "API_KEY")}</Field>
+            <Field label="Quality Profile">{text("sonarr", "QUALITY_PROFILE_NAME")}</Field>
+            <Field label="Root Folder Path">{text("sonarr", "ROOT_FOLDER_PATH", "/tv")}</Field>
+          </div>
+        </Panel>
+
+        <Panel title="Radarr Configuration">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Radarr URL">{text("radarr", "URL", "http://radarr:7878")}</Field>
+            <Field label="API Key">{secret("radarr", "API_KEY")}</Field>
+            <Field label="Quality Profile">{text("radarr", "QUALITY_PROFILE_NAME")}</Field>
+            <Field label="Root Folder Path">{text("radarr", "ROOT_FOLDER_PATH", "/movies")}</Field>
+          </div>
+        </Panel>
+
+        <Panel title="TMDB Configuration">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="TMDB API Key">{secret("tmdb", "API_KEY")}</Field>
+            <Field label="Default Language">
               <select
-                value={String(settings.bot.LOG_LEVEL || "INFO")}
-                onChange={(e) =>
-                  updateSetting("bot", "LOG_LEVEL", e.target.value)
-                }
-                className="form-control"
-              >
-                <option value="DEBUG">DEBUG</option>
-                <option value="INFO">INFO</option>
-                <option value="WARNING">WARNING</option>
-                <option value="ERROR">ERROR</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Sonarr Settings */}
-      <div className="card">
-        <div className="card-header">
-          <h3>Sonarr Configuration</h3>
-        </div>
-        <div className="card-body">
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Sonarr URL</label>
-              <input
-                type="text"
-                value={settings.sonarr.URL || ""}
-                onChange={(e) => updateSetting("sonarr", "URL", e.target.value)}
-                className="input-field"
-              />
-            </div>
-            <div className="form-group">
-              <label>API Key</label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showSecrets.sonarrApiKey ? "text" : "password"}
-                  value={settings.sonarr.API_KEY || ""}
-                  onChange={(e) =>
-                    updateSetting("sonarr", "API_KEY", e.target.value)
-                  }
-                  className="input-field"
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleSecret("sonarrApiKey")}
-                  className="password-toggle-btn"
-                >
-                  <FontAwesomeIcon
-                    icon={showSecrets.sonarrApiKey ? faEyeSlash : faEye}
-                  />
-                </button>
-              </div>
-            </div>
-            <div className="form-group">
-              <label>Quality Profile</label>
-              <input
-                type="text"
-                value={settings.sonarr.QUALITY_PROFILE_NAME || ""}
-                onChange={(e) =>
-                  updateSetting(
-                    "sonarr",
-                    "QUALITY_PROFILE_NAME",
-                    e.target.value,
-                  )
-                }
-                className="input-field"
-              />
-            </div>
-            <div className="form-group">
-              <label>Root Folder Path</label>
-              <input
-                type="text"
-                value={settings.sonarr.ROOT_FOLDER_PATH || ""}
-                onChange={(e) =>
-                  updateSetting("sonarr", "ROOT_FOLDER_PATH", e.target.value)
-                }
-                className="input-field"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Radarr Settings */}
-      <div className="card">
-        <div className="card-header">
-          <h3>Radarr Configuration</h3>
-        </div>
-        <div className="card-body">
-          <div className="form-grid">
-            <div className="form-group">
-              <label>Radarr URL</label>
-              <input
-                type="text"
-                value={settings.radarr.URL || ""}
-                onChange={(e) => updateSetting("radarr", "URL", e.target.value)}
-                className="input-field"
-              />
-            </div>
-            <div className="form-group">
-              <label>API Key</label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showSecrets.radarrApiKey ? "text" : "password"}
-                  value={settings.radarr.API_KEY || ""}
-                  onChange={(e) =>
-                    updateSetting("radarr", "API_KEY", e.target.value)
-                  }
-                  className="input-field"
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleSecret("radarrApiKey")}
-                  className="password-toggle-btn"
-                >
-                  <FontAwesomeIcon
-                    icon={showSecrets.radarrApiKey ? faEyeSlash : faEye}
-                  />
-                </button>
-              </div>
-            </div>
-            <div className="form-group">
-              <label>Quality Profile</label>
-              <input
-                type="text"
-                value={settings.radarr.QUALITY_PROFILE_NAME || ""}
-                onChange={(e) =>
-                  updateSetting(
-                    "radarr",
-                    "QUALITY_PROFILE_NAME",
-                    e.target.value,
-                  )
-                }
-                className="input-field"
-              />
-            </div>
-            <div className="form-group">
-              <label>Root Folder Path</label>
-              <input
-                type="text"
-                value={settings.radarr.ROOT_FOLDER_PATH || ""}
-                onChange={(e) =>
-                  updateSetting("radarr", "ROOT_FOLDER_PATH", e.target.value)
-                }
-                className="input-field"
-              />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* TMDB Settings */}
-      <div className="card">
-        <div className="card-header">
-          <h3>TMDB Configuration</h3>
-        </div>
-        <div className="card-body">
-          <div className="form-grid">
-            <div className="form-group">
-              <label>TMDB API Key</label>
-              <div className="password-input-wrapper">
-                <input
-                  type={showSecrets.tmdbApiKey ? "text" : "password"}
-                  value={settings.tmdb.API_KEY || ""}
-                  onChange={(e) =>
-                    updateSetting("tmdb", "API_KEY", e.target.value)
-                  }
-                  className="input-field"
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleSecret("tmdbApiKey")}
-                  className="password-toggle-btn"
-                >
-                  <FontAwesomeIcon
-                    icon={showSecrets.tmdbApiKey ? faEyeSlash : faEye}
-                  />
-                </button>
-              </div>
-            </div>
-            <div className="form-group">
-              <label>Default Language</label>
-              <select
+                className="adm-field"
                 value={settings.tmdb.DEFAULT_LANGUAGE || "en"}
-                onChange={(e) =>
-                  updateSetting("tmdb", "DEFAULT_LANGUAGE", e.target.value)
-                }
-                className="input-field"
+                onChange={(e) => update("tmdb", "DEFAULT_LANGUAGE", e.target.value)}
               >
-                <option value="de">Deutsch (de)</option>
-                <option value="en">English (en)</option>
-                <option value="es">Español (es)</option>
-                <option value="fr">Français (fr)</option>
-                <option value="it">Italiano (it)</option>
-                <option value="pt">Português (pt)</option>
-                <option value="ru">Русский (ru)</option>
-                <option value="ja">日本語 (ja)</option>
-                <option value="ko">한국어 (ko)</option>
-                <option value="zh">中文 (zh)</option>
+                {LANGUAGES.map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {name}
+                  </option>
+                ))}
               </select>
-            </div>
+            </Field>
           </div>
-        </div>
-      </div>
+        </Panel>
 
-      {/* Night Mode Settings */}
-      <div className="card">
-        <div className="card-header">
-          <h3>Night Mode Configuration</h3>
-        </div>
-        <div className="card-body">
-          <div className="form-grid-nightmode">
-            <div className="form-group">
-              <label className="form-label">Start Time</label>
-              <div className="time-input-wrapper">
-                <input
-                  type="time"
-                  value={settings.nightmode.NIGHTMODE_START || "00:00"}
-                  onChange={(e) =>
-                    updateSetting(
-                      "nightmode",
-                      "NIGHTMODE_START",
-                      e.target.value,
-                    )
-                  }
-                  className="form-control time-input"
-                />
-              </div>
-            </div>
-            <div className="form-group">
-              <label className="form-label">End Time</label>
-              <div className="time-input-wrapper">
-                <input
-                  type="time"
-                  value={settings.nightmode.NIGHTMODE_END || "08:00"}
-                  onChange={(e) =>
-                    updateSetting("nightmode", "NIGHTMODE_END", e.target.value)
-                  }
-                  className="form-control time-input"
-                />
-              </div>
-            </div>
+        <Panel title="Night Mode Configuration">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field label="Start Time">
+              <input
+                type="time"
+                className="adm-field adm-num"
+                value={settings.nightmode.NIGHTMODE_START || "00:00"}
+                onChange={(e) => update("nightmode", "NIGHTMODE_START", e.target.value)}
+              />
+            </Field>
+            <Field label="End Time">
+              <input
+                type="time"
+                className="adm-field adm-num"
+                value={settings.nightmode.NIGHTMODE_END || "08:00"}
+                onChange={(e) => update("nightmode", "NIGHTMODE_END", e.target.value)}
+              />
+            </Field>
           </div>
-        </div>
+        </Panel>
       </div>
-    </div>
+    </>
   );
 }

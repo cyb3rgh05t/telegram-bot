@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
+import {
+  Users,
+  Moon,
+  Pause,
+  Play,
+  Languages,
+  ShieldCheck,
+  Activity,
+  Clock,
+  RefreshCw,
+} from "lucide-react";
 import api from "@/lib/api";
 import { useCache } from "@/contexts/CacheContext";
 import LoadingSpinner from "@/components/LoadingSpinner";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faUsers,
-  faMoon,
-  faPause,
-  faPlay,
-  faLanguage,
-  faUserShield,
-  faChartBar,
-  faClock,
-  faSync,
-} from "@fortawesome/free-solid-svg-icons";
+import PageHeader from "@/components/PageHeader";
+import Panel from "@/components/Panel";
+import StatCard from "@/components/StatCard";
 
 interface GroupStats {
   member_count: number;
@@ -50,6 +52,7 @@ export default function Groups() {
   useEffect(() => {
     fetchGroups();
     fetchNightModeSettings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchNightModeSettings = async () => {
@@ -64,7 +67,6 @@ export default function Groups() {
   };
 
   const fetchGroups = async () => {
-    // Check cache first
     const cachedGroups = cache.get<GroupItem[]>("groups");
 
     if (cachedGroups && !cache.isStale("groups", CACHE_TTL)) {
@@ -85,6 +87,11 @@ export default function Groups() {
     }
   };
 
+  const updateGroups = (updated: GroupItem[]) => {
+    setGroups(updated);
+    cache.set("groups", updated, CACHE_TTL);
+  };
+
   const toggleNightMode = async (group: GroupItem) => {
     try {
       await api.post("/groups/update", {
@@ -92,16 +99,13 @@ export default function Groups() {
         field: "night_mode_enabled",
         value: !group.night_mode_enabled,
       });
-
-      const updatedGroups = groups.map((g) =>
-        g.id === group.id
-          ? { ...g, night_mode_enabled: !g.night_mode_enabled }
-          : g,
+      updateGroups(
+        groups.map((g) =>
+          g.id === group.id
+            ? { ...g, night_mode_enabled: !g.night_mode_enabled }
+            : g,
+        ),
       );
-
-      setGroups(updatedGroups);
-      // Update cache with new data
-      cache.set("groups", updatedGroups, CACHE_TTL);
     } catch (error) {
       console.error("Failed to update group:", error);
     }
@@ -113,14 +117,11 @@ export default function Groups() {
         group_chat_id: group.group_chat_id,
         pause: !group.pause_active,
       });
-
-      const updatedGroups = groups.map((g) =>
-        g.id === group.id ? { ...g, pause_active: !g.pause_active } : g,
+      updateGroups(
+        groups.map((g) =>
+          g.id === group.id ? { ...g, pause_active: !g.pause_active } : g,
+        ),
       );
-
-      setGroups(updatedGroups);
-      // Update cache with new data
-      cache.set("groups", updatedGroups, CACHE_TTL);
     } catch (error) {
       console.error("Failed to toggle pause:", error);
     }
@@ -130,9 +131,9 @@ export default function Groups() {
     setRefreshing(true);
     try {
       await api.post("/groups/refresh");
-      // Wait a bit for background task to complete, then refetch
+      // Wait a bit for the background task to complete, then refetch
       setTimeout(async () => {
-        cache.remove("groups"); // Clear cache
+        cache.remove("groups");
         await fetchGroups();
         setRefreshing(false);
       }, 3000);
@@ -147,155 +148,119 @@ export default function Groups() {
   }
 
   return (
-    <div className="groups-page">
-      <div className="page-header">
-        <h1>
-          <FontAwesomeIcon icon={faUsers} /> Groups
-        </h1>
-        <div className="header-actions">
+    <>
+      <PageHeader
+        icon={Users}
+        title="Groups"
+        subtitle="Manage your Telegram groups"
+        actions={
           <button
             onClick={refreshMemberCounts}
             disabled={refreshing}
-            className="btn btn-secondary"
+            className="adm-btn w-full sm:w-auto"
             title="Refresh member counts from Telegram"
           >
-            <FontAwesomeIcon icon={faSync} spin={refreshing} />
-            {refreshing ? " Refreshing..." : " Refresh"}
+            <RefreshCw className={refreshing ? "animate-spin" : ""} />
+            {refreshing ? "Refreshing..." : "Refresh"}
           </button>
-        </div>
-      </div>
-      <p className="subtitle">Manage your Telegram groups</p>
+        }
+      />
 
-      <div className="card">
-        <div className="card-body">
-          {groups.length === 0 ? (
-            <div className="empty-state">
-              <FontAwesomeIcon icon={faUsers} className="text-6xl mb-4" />
-              <h3>No groups configured yet</h3>
-              <p>Set bot.GROUP_CHAT_ID in Settings (or use /set_group_id in the group)</p>
-            </div>
-          ) : (
-            <div className="groups-list">
-              {groups.map((group) => (
-                <div key={group.id} className="group-card">
-                  <div className="group-header">
-                    <div className="group-info">
-                      <h3 className="group-name">
-                        {group.group_name || `Group ${group.group_chat_id}`}
-                      </h3>
-                      <p className="group-id">ID: {group.group_chat_id}</p>
-                    </div>
-                    <div className="group-actions">
-                      <button
-                        onClick={() => togglePause(group)}
-                        className={`btn btn-sm ${
-                          group.pause_active ? "btn-danger" : "btn-outline"
-                        }`}
-                        title={
-                          group.pause_active ? "Resume group" : "Pause group"
-                        }
-                      >
-                        <FontAwesomeIcon
-                          icon={group.pause_active ? faPlay : faPause}
-                        />
-                        {group.pause_active ? "Resume" : "Pause"}
-                      </button>
-                      <button
-                        onClick={() => toggleNightMode(group)}
-                        className={`btn btn-sm ${
-                          group.night_mode_enabled
-                            ? "btn-warning"
-                            : "btn-outline"
-                        }`}
-                        title={
-                          group.night_mode_enabled
-                            ? "Disable auto night mode"
-                            : "Enable auto night mode"
-                        }
-                      >
-                        <FontAwesomeIcon icon={faMoon} />
-                        {group.night_mode_enabled ? "Auto" : "Manual"}
-                      </button>
-                    </div>
-                  </div>
+      {groups.length === 0 ? (
+        <Panel>
+          <div className="flex flex-col items-center text-center py-10 text-theme-text-muted">
+            <Users className="w-14 h-14 mb-4 opacity-40" />
+            <h3 className="text-theme-text">No groups configured yet</h3>
+            <p className="text-sm mt-1">
+              Set Group Chat ID in Settings (or use /set_group_id in the group)
+            </p>
+          </div>
+        </Panel>
+      ) : (
+        groups.map((group) => {
+          const status = group.pause_active
+            ? { label: "Paused", color: "red" as const }
+            : group.night_mode_enabled
+              ? { label: "Auto Night Mode", color: "primary" as const }
+              : { label: "Active", color: "green" as const };
 
-                  {/* Statistics */}
-                  {group.stats && (
-                    <div className="group-stats">
-                      <div className="stat-item">
-                        <FontAwesomeIcon icon={faUsers} className="stat-icon" />
-                        <div className="stat-content">
-                          <span className="stat-label">Members</span>
-                          <span className="stat-value">
-                            {group.stats.member_count}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="stat-item">
-                        <FontAwesomeIcon
-                          icon={faUserShield}
-                          className="stat-icon"
-                        />
-                        <div className="stat-content">
-                          <span className="stat-label">Admins</span>
-                          <span className="stat-value">
-                            {group.stats.admin_count}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="stat-item">
-                        <FontAwesomeIcon
-                          icon={faLanguage}
-                          className="stat-icon"
-                        />
-                        <div className="stat-content">
-                          <span className="stat-label">TMDB Language</span>
-                          <span className="stat-value">
-                            {group.language || "en"}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="stat-item">
-                        <FontAwesomeIcon
-                          icon={faChartBar}
-                          className="stat-icon"
-                        />
-                        <div className="stat-content">
-                          <span className="stat-label">Status</span>
-                          <span
-                            className={`stat-value ${
-                              group.pause_active
-                                ? "text-danger"
-                                : group.night_mode_enabled
-                                  ? "text-warning"
-                                  : "text-success"
-                            }`}
-                          >
-                            {group.pause_active
-                              ? "Paused"
-                              : group.night_mode_enabled
-                                ? "Auto Night Mode"
-                                : "Active"}
-                          </span>
-                          {group.night_mode_enabled &&
-                            nightModeSettings &&
-                            !group.pause_active && (
-                              <span className="stat-time">
-                                <FontAwesomeIcon icon={faClock} />{" "}
-                                {nightModeSettings.NIGHTMODE_START} -{" "}
-                                {nightModeSettings.NIGHTMODE_END}
-                              </span>
-                            )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
+          return (
+            <Panel
+              key={group.id}
+              title={group.group_name || `Group ${group.group_chat_id}`}
+              actions={
+                <>
+                  <button
+                    onClick={() => togglePause(group)}
+                    className={`adm-btn ${group.pause_active ? "adm-btn-danger" : ""}`}
+                    title={group.pause_active ? "Resume group" : "Pause group"}
+                  >
+                    {group.pause_active ? <Play /> : <Pause />}
+                    {group.pause_active ? "Resume" : "Pause"}
+                  </button>
+                  <button
+                    onClick={() => toggleNightMode(group)}
+                    className={`adm-btn ${group.night_mode_enabled ? "adm-btn-warn" : ""}`}
+                    title={
+                      group.night_mode_enabled
+                        ? "Disable auto night mode"
+                        : "Enable auto night mode"
+                    }
+                  >
+                    <Moon />
+                    {group.night_mode_enabled ? "Auto" : "Manual"}
+                  </button>
+                </>
+              }
+            >
+              <p className="adm-num text-xs text-theme-text-muted -mt-2">
+                ID: {group.group_chat_id}
+              </p>
+
+              {group.stats && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                  <StatCard
+                    label="Members"
+                    value={group.stats.member_count}
+                    icon={Users}
+                  />
+                  <StatCard
+                    label="Admins"
+                    value={group.stats.admin_count}
+                    icon={ShieldCheck}
+                    color="blue"
+                  />
+                  <StatCard
+                    label="TMDB Language"
+                    value={(group.language || "en").toUpperCase()}
+                    icon={Languages}
+                    color="purple"
+                  />
+                  <StatCard
+                    label="Status"
+                    value={status.label}
+                    icon={Activity}
+                    color={status.color}
+                  />
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+              )}
+
+              {group.night_mode_enabled &&
+                nightModeSettings &&
+                !group.pause_active && (
+                  <p className="flex items-center gap-2 text-xs text-theme-text-muted">
+                    <Clock className="w-4 h-4 text-theme-primary" />
+                    Night mode{" "}
+                    <span className="adm-num text-theme-text">
+                      {nightModeSettings.NIGHTMODE_START} -{" "}
+                      {nightModeSettings.NIGHTMODE_END}
+                    </span>
+                  </p>
+                )}
+            </Panel>
+          );
+        })
+      )}
+    </>
   );
 }

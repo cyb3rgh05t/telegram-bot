@@ -26,10 +26,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ["react", "react-dom", "react-router-dom"],
-          icons: [
-            "@fortawesome/react-fontawesome",
-            "@fortawesome/fontawesome-svg-core",
-          ],
+          icons: ["lucide-react"],
         },
       },
     },
