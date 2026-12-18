@@ -1798,7 +1798,7 @@ async def group_title_changed(
         logger.info(f"GROUP renamed to '{new_title}' (GROUP CHAT ID: '{GROUP_CHAT_ID}')")
 
 
-# Periodic fallback (e.g. renamed while the bot was offline)
+# Periodic fallback (e.g. renamed while the bot was offline); retried every 15 minutes
 async def refresh_group_name(context: ContextTypes.DEFAULT_TYPE) -> None:
     if not GROUP_CHAT_ID:
         return
@@ -1809,7 +1809,9 @@ async def refresh_group_name(context: ContextTypes.DEFAULT_TYPE) -> None:
                 f"GROUP name updated to '{chat.title}' (GROUP CHAT ID: '{GROUP_CHAT_ID}')"
             )
     except telegram.error.TelegramError as e:
-        logger.warning(f"Could not refresh GROUP name: {e}")
+        logger.warning(
+            f"Could not refresh GROUP name ({type(e).__name__}: {e or 'no details'}), will retry"
+        )
 
 
 # Command to set the group ID
@@ -2130,7 +2132,7 @@ def run_bot():
             )
             application.job_queue.run_repeating(
                 refresh_group_name,
-                interval=3600,
+                interval=900,
                 first=15,
                 job_kwargs={"misfire_grace_time": 60},
             )
