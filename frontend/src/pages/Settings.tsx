@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { Settings as SettingsIcon, Save, Eye, EyeOff, Loader2 } from "lucide-react";
+import {
+  Settings as SettingsIcon,
+  Save,
+  Eye,
+  EyeOff,
+  Loader2,
+  Bot,
+  Tv,
+  Film,
+  Clapperboard,
+  Moon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import api from "@/lib/api";
 import { useCache } from "@/contexts/CacheContext";
@@ -193,7 +204,7 @@ export default function Settings() {
         </div>
       )}
 
-      <Panel title="Bot Configuration">
+      <Panel title="Bot Configuration" icon={Bot}>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Field label="Bot Token">{secret("bot", "TOKEN")}</Field>
           <Field label="Timezone">{text("bot", "TIMEZONE", "Europe/Berlin")}</Field>
@@ -232,7 +243,7 @@ export default function Settings() {
       </Panel>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
-        <Panel title="Sonarr Configuration">
+        <Panel title="Sonarr Configuration" icon={Tv}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Sonarr URL">{text("sonarr", "URL", "http://sonarr:8989")}</Field>
             <Field label="API Key">{secret("sonarr", "API_KEY")}</Field>
@@ -241,7 +252,7 @@ export default function Settings() {
           </div>
         </Panel>
 
-        <Panel title="Radarr Configuration">
+        <Panel title="Radarr Configuration" icon={Film}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Radarr URL">{text("radarr", "URL", "http://radarr:7878")}</Field>
             <Field label="API Key">{secret("radarr", "API_KEY")}</Field>
@@ -250,7 +261,7 @@ export default function Settings() {
           </div>
         </Panel>
 
-        <Panel title="TMDB Configuration">
+        <Panel title="TMDB Configuration" icon={Clapperboard}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="TMDB API Key">{secret("tmdb", "API_KEY")}</Field>
             <Field label="Default Language">
@@ -269,7 +280,7 @@ export default function Settings() {
           </div>
         </Panel>
 
-        <Panel title="Night Mode Configuration">
+        <Panel title="Night Mode Configuration" icon={Moon}>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field label="Start Time">
               <input

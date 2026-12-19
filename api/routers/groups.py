@@ -63,7 +63,7 @@ def get_db_connection():
     return sqlite3.connect(db_path)
 
 
-async def get_group_stats(group_chat_id: int) -> Optional[GroupStats]:
+def get_group_stats(group_chat_id: int) -> Optional[GroupStats]:
     """Get statistics for a group from Telegram API"""
     try:
         bot = get_bot_instance()
@@ -113,7 +113,7 @@ async def get_group_stats(group_chat_id: int) -> Optional[GroupStats]:
 
 
 @router.get("/", response_model=GroupsResponse)
-async def get_groups(current_user: User = Depends(get_current_user)):
+def get_groups(current_user: User = Depends(get_current_user)):
     """Get all groups with statistics (fast, from database)"""
     try:
         conn = get_db_connection()
@@ -172,7 +172,7 @@ async def get_groups(current_user: User = Depends(get_current_user)):
 
 
 @router.get("/{group_id}", response_model=GroupItem)
-async def get_group(group_id: int, current_user: User = Depends(get_current_user)):
+def get_group(group_id: int, current_user: User = Depends(get_current_user)):
     """Get single group"""
     try:
         conn = get_db_connection()
@@ -206,7 +206,7 @@ async def get_group(group_id: int, current_user: User = Depends(get_current_user
 
 
 @router.post("/update")
-async def update_group(
+def update_group(
     update: GroupUpdate, current_user: User = Depends(get_current_user)
 ):
     """Update group field (night_mode_enabled only updates database for auto scheduling)"""
@@ -243,7 +243,7 @@ async def update_group(
 
 
 @router.post("/pause")
-async def pause_group(
+def pause_group(
     pause_data: GroupPause, current_user: User = Depends(get_current_user)
 ):
     """Manually pause/resume a group immediately"""
@@ -429,7 +429,7 @@ def refresh_member_counts_background():
 
 
 @router.post("/refresh")
-async def refresh_groups(current_user: User = Depends(get_current_user)):
+def refresh_groups(current_user: User = Depends(get_current_user)):
     """Trigger background refresh of member counts from Telegram API"""
     threading.Thread(target=refresh_member_counts_background, daemon=True).start()
     return {"success": True, "message": "Refresh started in background"}

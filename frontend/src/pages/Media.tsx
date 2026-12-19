@@ -24,7 +24,7 @@ interface MediaItem {
 }
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const ITEMS_PER_PAGE = 24;
+const ITEMS_PER_PAGE = 48;
 
 export default function Media() {
   const cache = useCache();
@@ -166,7 +166,12 @@ export default function Media() {
             No media found
           </p>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-8 gap-3">
+          <div
+            className="grid gap-2.5"
+            style={{
+              gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))",
+            }}
+          >
             {paginatedMedia.map((item) => (
               <div
                 key={item.id}
@@ -178,24 +183,27 @@ export default function Media() {
                     alt={item.title}
                     className="w-full aspect-[2/3] object-cover bg-theme-bg-dark"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="w-full aspect-[2/3] grid place-items-center bg-theme-bg-dark text-theme-text-muted">
-                    <Film className="w-8 h-8" />
+                    <Film className="w-6 h-6" />
                   </div>
                 )}
-                <div className="p-2.5 space-y-1">
-                  <h3 className="!text-[13px] text-theme-text line-clamp-2 leading-snug">
+                <div className="p-2 space-y-1">
+                  <h3 className="!text-[12px] text-theme-text line-clamp-2 leading-snug">
                     {item.title}
                   </h3>
-                  {item.year && (
-                    <p className="adm-num text-xs text-theme-text-muted">
-                      {item.year}
-                    </p>
-                  )}
-                  <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize border border-theme-border bg-theme-bg-hover text-theme-text-muted">
-                    {item.status}
-                  </span>
+                  <div className="flex items-center justify-between gap-1">
+                    {item.year && (
+                      <span className="adm-num text-[11px] text-theme-text-muted">
+                        {item.year}
+                      </span>
+                    )}
+                    <span className="px-1.5 py-px rounded-full text-[9px] font-semibold capitalize border border-theme bg-theme-bg-hover text-theme-text-muted truncate">
+                      {item.status}
+                    </span>
+                  </div>
                 </div>
               </div>
             ))}

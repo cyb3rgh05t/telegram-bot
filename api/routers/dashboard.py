@@ -500,7 +500,7 @@ def get_service_status_fast() -> List[ServiceItem]:
 
 
 @router.get("/", response_model=DashboardData)
-async def get_dashboard():
+def get_dashboard():
     """Get dashboard overview data (fast, from database/cache only)"""
     # Start background task if not already running
     start_background_task()
@@ -524,13 +524,13 @@ async def get_dashboard():
 
 
 @router.get("/bot-status", response_model=BotStatus)
-async def get_bot_status_endpoint():
+def get_bot_status_endpoint():
     """Get bot status only"""
     return get_bot_status_fast()
 
 
 @router.post("/refresh")
-async def refresh_dashboard():
+def refresh_dashboard():
     """Trigger manual refresh of background data"""
     threading.Thread(target=update_background_data, daemon=True).start()
     return {"success": True, "message": "Refresh started in background"}

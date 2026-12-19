@@ -60,8 +60,16 @@ def get_config():
         return json.load(f)
 
 
+def pick_poster(images):
+    """Poster URL of a Sonarr/Radarr item; TMDb originals are swapped for a small size"""
+    for img in images or []:
+        if img.get("coverType") == "poster" and img.get("remoteUrl"):
+            return img["remoteUrl"].replace("/t/p/original/", "/t/p/w185/")
+    return None
+
+
 @router.get("/sonarr", response_model=MediaResponse)
-async def get_sonarr_media(
+def get_sonarr_media(
     page: int = Query(1),
     search: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
@@ -106,16 +114,7 @@ async def get_sonarr_media(
                     title=s.get("title", "Unknown"),
                     year=s.get("year"),
                     status=s.get("status", "unknown"),
-                    poster=(
-                        next(
-                            (
-                                img.get("remoteUrl")
-                                for img in s.get("images", [])
-                                if img.get("coverType") == "poster"
-                            ),
-                            None,
-                        )
-                    ),
+                    poster=pick_poster(s.get("images")),
                     type="series",
                 )
                 for s in series
@@ -139,7 +138,7 @@ async def get_sonarr_media(
 
 
 @router.get("/radarr", response_model=MediaResponse)
-async def get_radarr_media(
+def get_radarr_media(
     page: int = Query(1),
     search: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
@@ -184,11 +183,7 @@ async def get_radarr_media(
                     title=m.get("title", "Unknown"),
                     year=m.get("year"),
                     status=m.get("status", "unknown"),
-                    poster=(
-                        m.get("images", [{}])[0].get("remoteUrl")
-                        if m.get("images")
-                        else None
-                    ),
+                    poster=pick_poster(m.get("images")),
                     type="movie",
                 )
                 for m in movies
@@ -212,7 +207,7 @@ async def get_radarr_media(
 
 
 @router.get("/tmdb/search")
-async def tmdb_search(
+def tmdb_search(
     query: str = Query(...),
     media_type: str = Query("movie"),
     current_user: User = Depends(get_current_user),

@@ -9,7 +9,10 @@ import requests
 from typing import Optional
 from datetime import datetime
 import sys
+import time
 
+# Latest GitHub release, cached so the sidebar's version check stays fast
+_release_cache = {"tag": None, "ts": 0.0}
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from api.main import get_bot_instance, get_bot_start_time
@@ -67,7 +70,7 @@ class VersionInfo(BaseModel):
 
 
 @router.get("/data", response_model=AboutData)
-async def get_about_data():
+def get_about_data():
     """Get all about page data"""
     try:
         # Get version from file
@@ -124,7 +127,8 @@ async def get_about_data():
             except:
                 latency = "N/A"
 
-            # Get group count and members
+            # Get group count and members (member counts are kept up to date in the
+            # database by the background task, no live Telegram call per group)
             import sqlite3
 
             db_path = os.path.join(
@@ -136,36 +140,10 @@ async def get_about_data():
             cursor = conn.cursor()
 
             cursor.execute(
-                "SELECT COUNT(*) FROM group_data WHERE group_chat_id IS NOT NULL"
+                "SELECT COUNT(*), COALESCE(SUM(member_count), 0) FROM group_data WHERE group_chat_id IS NOT NULL"
             )
-            groups = cursor.fetchone()[0]
-
-            # Get all group IDs for members count
-            cursor.execute(
-                "SELECT DISTINCT group_chat_id FROM group_data WHERE group_chat_id IS NOT NULL"
-            )
-            group_ids = [row[0] for row in cursor.fetchall()]
+            groups, total_members = cursor.fetchone()
             conn.close()
-
-            # Calculate total members
-            total_members = 0
-            if group_ids:
-                try:
-                    for group_id in group_ids:
-                        try:
-                            response = requests.get(
-                                f"https://api.telegram.org/bot{bot.token}/getChatMemberCount",
-                                params={"chat_id": group_id},
-                                timeout=5,
-                            )
-                            if response.status_code == 200:
-                                data = response.json()
-                                if data.get("ok"):
-                                    total_members += data.get("result", 0)
-                        except:
-                            pass
-                except:
-                    pass
 
             bot_stats = BotStats(
                 uptime=uptime,
@@ -192,7 +170,7 @@ async def get_about_data():
 
 
 @router.get("/version", response_model=VersionInfo)
-async def get_version():
+def get_version():
     """Get version information and check for updates"""
     try:
         # Read current version from version.txt
@@ -201,18 +179,23 @@ async def get_version():
         )
         local_version = parse_version_file(version_file)
 
-        # Fetch latest version from GitHub
+        # Fetch latest version from GitHub (cached: the sidebar asks on every page load)
         remote_version = local_version
-        try:
-            response = requests.get(
-                "https://api.github.com/repos/cyb3rgh05t/telegram-bot/releases/latest",
-                timeout=5,
-            )
-            if response.status_code == 200:
-                latest_release = response.json()
-                remote_version = latest_release.get("tag_name", "").lstrip("v")
-        except Exception:
-            pass  # Use local version as fallback
+        now = time.time()
+        if _release_cache["tag"] is not None and now - _release_cache["ts"] < 1800:
+            remote_version = _release_cache["tag"]
+        else:
+            try:
+                response = requests.get(
+                    "https://api.github.com/repos/cyb3rgh05t/telegram-bot/releases/latest",
+                    timeout=5,
+                )
+                if response.status_code == 200:
+                    latest_release = response.json()
+                    remote_version = latest_release.get("tag_name", "").lstrip("v")
+                    _release_cache.update(tag=remote_version, ts=now)
+            except Exception:
+                pass  # Use local version as fallback
 
         # Compare versions
         is_update_available = False

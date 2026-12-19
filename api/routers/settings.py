@@ -71,7 +71,7 @@ def get_config_path():
 
 
 @router.get("/", response_model=SettingsData)
-async def get_settings(current_user: User = Depends(get_current_user)):
+def get_settings(current_user: User = Depends(get_current_user)):
     """Get all settings"""
     try:
         with open(get_config_path(), "r") as f:
@@ -93,7 +93,7 @@ async def get_settings(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/update")
-async def update_setting(
+def update_setting(
     update: SettingsUpdate, current_user: User = Depends(get_current_user)
 ):
     """Update a single setting"""
@@ -123,7 +123,7 @@ async def update_setting(
 
 
 @router.post("/save")
-async def save_settings(
+def save_settings(
     settings: SettingsData, current_user: User = Depends(get_current_user)
 ):
     """Save all settings"""
